@@ -52,6 +52,11 @@
                                 <i class="bi bi-hdd-rack-fill"></i><span>Vista Racks IoT</span>
                             </a>
                         </li>
+                        <li class="sidebar-item">
+                            <a href="<?php echo BASE_URL; ?>/index.php?page=perfil" class='sidebar-link'>
+                                <i class="bi bi-person-badge-fill"></i><span>Mi Perfil & MFA</span>
+                            </a>
+                        </li>
                         <li class="sidebar-title">Sesión Segura</li>
                         <li class="sidebar-item">
                             <a href="<?php echo BASE_URL; ?>/index.php?page=logout" class='sidebar-link text-danger'>
@@ -83,6 +88,19 @@
             </div>
 
             <div class="page-content">
+                <?php if (isset($_GET['msg'])): ?>
+                    <div class="alert alert-success alert-dismissible fade show rounded-4 py-2 px-3 small mb-3">
+                        <i class="bi bi-check-circle-fill me-1"></i>
+                        <?php
+                            $uMsg = 'Operación realizada correctamente.';
+                            if ($_GET['msg'] === 'mfa_reiniciado') $uMsg = 'Se generó un nuevo secreto TOTP y el usuario deberá escanear el código QR en su próximo inicio de sesión.';
+                            elseif ($_GET['msg'] === 'creado') $uMsg = 'Cuenta institucional creada correctamente.';
+                            elseif ($_GET['msg'] === 'actualizado') $uMsg = 'Datos del usuario actualizados.';
+                            echo htmlspecialchars($uMsg);
+                        ?>
+                        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Cerrar"></button>
+                    </div>
+                <?php endif; ?>
                 <div class="ac-bento-card ac-beam-top p-4">
                     <div class="table-responsive">
                         <table class="table align-middle mb-0">
@@ -124,10 +142,13 @@
                                         <?php endif; ?>
                                     </td>
                                     <td>
-                                        <button class="btn btn-sm btn-outline-primary rounded-3" data-bs-toggle="modal" data-bs-target="#modalEditarUsuario<?php echo (int)$u['id_usuario']; ?>">
+                                        <button class="btn btn-sm btn-outline-primary rounded-3" data-bs-toggle="modal" data-bs-target="#modalEditarUsuario<?php echo (int)$u['id_usuario']; ?>" title="Editar usuario">
                                             <i class="bi bi-pencil-square"></i>
                                         </button>
-                                        <button type="button" class="btn btn-sm btn-outline-danger rounded-3 btn-eliminar" data-url="<?php echo BASE_URL; ?>/index.php?page=admin_users_eliminar&id=<?php echo (int)$u['id_usuario']; ?>">
+                                        <button type="button" class="btn btn-sm btn-outline-warning rounded-3 btn-reset-mfa" data-url="<?php echo BASE_URL; ?>/index.php?page=admin_users_reset_mfa&id=<?php echo (int)$u['id_usuario']; ?>" title="Reiniciar Google Authenticator (MFA)">
+                                            <i class="bi bi-qr-code"></i>
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-outline-danger rounded-3 btn-eliminar" data-url="<?php echo BASE_URL; ?>/index.php?page=admin_users_eliminar&id=<?php echo (int)$u['id_usuario']; ?>" title="Eliminar usuario">
                                             <i class="bi bi-trash"></i>
                                         </button>
                                     </td>
@@ -268,6 +289,21 @@
                     showCancelButton: true,
                     confirmButtonColor: '#dc2626',
                     confirmButtonText: 'Sí, eliminar',
+                    cancelButtonText: 'Cancelar'
+                }).then((r) => { if (r.isConfirmed) window.location.href = url; });
+            });
+        });
+        document.querySelectorAll('.btn-reset-mfa').forEach(button => {
+            button.addEventListener('click', function(e) {
+                e.preventDefault();
+                const url = this.getAttribute('data-url');
+                Swal.fire({
+                    title: '¿Reiniciar MFA (Google Authenticator)?',
+                    text: "Se generará un nuevo secreto Base32 y el usuario volverá a ver el QR en su próximo acceso.",
+                    icon: 'question',
+                    showCancelButton: true,
+                    confirmButtonColor: '#1d4ed8',
+                    confirmButtonText: 'Sí, reiniciar MFA',
                     cancelButtonText: 'Cancelar'
                 }).then((r) => { if (r.isConfirmed) window.location.href = url; });
             });

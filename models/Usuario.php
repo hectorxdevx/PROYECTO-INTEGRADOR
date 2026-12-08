@@ -201,7 +201,7 @@ class Usuario {
 
     public function actualizarPerfil(int $idUsuario, string $nombre, string $apellidos, ?string $nuevaContrasenaHash = null): bool {
         if ($nuevaContrasenaHash) {
-            $stmt = $this->db->prepare("UPDATE users SET nombre_usuario = ?, apellidos = ?, contrasena = ? WHERE id_usuario = ?");
+            $stmt = $this->db->prepare("UPDATE users SET nombre_usuario = ?, apellidos = ?, contrasena = ?, cambio_password_requerido = 0 WHERE id_usuario = ?");
             if (!$stmt) return false;
             $stmt->bind_param("sssi", $nombre, $apellidos, $nuevaContrasenaHash, $idUsuario);
         } else {
@@ -212,6 +212,22 @@ class Usuario {
         $ok = $stmt->execute();
         $stmt->close();
         return $ok;
+    }
+
+    public function contarFallosMfaRecientes(int $idUsuario, int $minutos = 10): int {
+        $stmt = $this->db->prepare(
+            "SELECT COUNT(*) AS total
+             FROM bitacora_accesos
+             WHERE id_usuario = ?
+               AND tipo_evento IN ('MFA_FAIL', 'API_MFA_FAIL')
+               AND fecha_evento >= (NOW() - INTERVAL ? MINUTE)"
+        );
+        if (!$stmt) return 0;
+        $stmt->bind_param("ii", $idUsuario, $minutos);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+        return (int)($row['total'] ?? 0);
     }
 
     public function actualizarFoto(int $idUsuario, string $nombreArchivo): bool {

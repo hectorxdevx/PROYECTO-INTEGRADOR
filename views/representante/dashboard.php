@@ -49,7 +49,10 @@
                 <span>SysMonitor • Representante</span>
             </a>
 
-            <div class="d-flex align-items-center gap-3">
+            <div class="d-flex align-items-center gap-2">
+                <a href="<?php echo BASE_URL; ?>/index.php?page=perfil" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-semibold">
+                    <i class="bi bi-person-badge me-1"></i> Mi Perfil
+                </a>
                 <a href="<?php echo BASE_URL; ?>/index.php?page=logout" class="btn btn-sm btn-outline-danger rounded-pill px-3 fw-semibold">
                     <i class="bi bi-box-arrow-right me-1"></i> Salir
                 </a>
@@ -104,6 +107,7 @@
                 if ($_GET['msg'] === 'empresa_creada') $msgText = 'Empresa activada y primer Jefe de TI aprovisionado automáticamente.';
                 elseif ($_GET['msg'] === 'solicitud_enviada') $msgText = 'Solicitud de cuenta institucional enviada.';
                 elseif ($_GET['msg'] === 'plan_actualizado') $msgText = 'Tu plan de suscripción B2B ha sido actualizado correctamente.';
+                elseif ($_GET['msg'] === 'password_actualizada') $msgText = 'Tu contraseña ha sido actualizada correctamente.';
             ?>
             <div class="alert alert-success rounded-4 py-2 px-3 small mb-4 d-flex align-items-center gap-2">
                 <i class="bi bi-check-circle-fill fs-5"></i>
@@ -636,6 +640,10 @@
     </main>
 
     <script src="<?php echo BASE_URL; ?>/assets/landing_page/vendor/bootstrap/js/bootstrap.bundle.min.js"></script>
+    <?php
+        $redirectAfterPasswordChange = 'representante';
+        include __DIR__ . '/../partials/password_first_access_modal.php';
+    ?>
     <script>
         document.querySelectorAll('.btn-preview-correo').forEach(btn => {
             btn.addEventListener('click', () => {

@@ -6,7 +6,11 @@ require_once __DIR__ . '/../models/MailerService.php';
 class RepresentanteController {
 
     private function verificarAccesoRepresentante(): int {
-        if (!isset($_SESSION['usuario_id']) || (int)($_SESSION['rol'] ?? 0) !== 3) {
+        if (
+            !isset($_SESSION['usuario_id']) ||
+            empty($_SESSION['mfa_verified']) ||
+            (int)($_SESSION['rol'] ?? 0) !== 3
+        ) {
             header("Location: " . BASE_URL . "/index.php?page=login");
             exit();
         }
@@ -24,6 +28,9 @@ class RepresentanteController {
         $mailerService = new MailerService();
 
         $usuarioActual = $usuarioModel->obtenerPorId($idRepresentante);
+        $cambioPasswordRequerido = !empty($usuarioActual['cambio_password_requerido']);
+        $_SESSION['cambio_password_requerido'] = $cambioPasswordRequerido ? 1 : 0;
+
         $empresa = $empresaModel->obtenerPorRepresentante($idRepresentante);
         $solicitudes = $empresa ? $empresaModel->obtenerSolicitudesPorEmpresa((int)$empresa['id_empresa']) : [];
         $personalInstitucional = $empresa ? $usuarioModel->obtenerPorEmpresa((int)$empresa['id_empresa']) : [];

@@ -6,17 +6,39 @@ require_once __DIR__ . '/../models/TOTP.php';
 
 class UserController {
 
+    private function verificarAutenticado(): int {
+        if (!isset($_SESSION['usuario_id']) || empty($_SESSION['mfa_verified'])) {
+            header("Location: " . BASE_URL . "/index.php?page=login");
+            exit();
+        }
+        return (int)$_SESSION['usuario_id'];
+    }
+
     public function dashboard() {
+        $idUsuario = $this->verificarAutenticado();
+        $rolUsuario = (int)($_SESSION['rol'] ?? 1); // 4 = Jefe de TI, 1 = Operador, 2 = SuperAdmin
+        if ($rolUsuario === 3) {
+            header("Location: " . BASE_URL . "/index.php?page=representante");
+            exit();
+        }
+
         $sensorModel = new Sensor();
         $usuarioModel = new Usuario();
         $empresaModel = new Empresa();
 
-        $idEmpresa = $_SESSION['id_empresa'] ?? null;
-        $rolUsuario = (int)($_SESSION['rol'] ?? 1); // 4 = Jefe de TI, 1 = Operador
-        $esJefeTi = ($rolUsuario === 4 || $rolUsuario === 2);
+        $esSuperAdmin = ($rolUsuario === 2);
+        $esJefeTi = ($rolUsuario === 4 || $esSuperAdmin);
+        $todasEmpresas = $esSuperAdmin ? $empresaModel->obtenerTodas() : [];
 
-        // Si no hay sesión activa en demo local, cargar la empresa 1 por defecto para evitar pantallas vacías
-        if (!$idEmpresa) {
+        if ($esSuperAdmin && !empty($_GET['id_empresa'])) {
+            $idEmpresa = (int)$_GET['id_empresa'];
+        } else {
+            $idEmpresa = $_SESSION['id_empresa'] ?? null;
+        }
+
+        if (!$idEmpresa && !empty($todasEmpresas)) {
+            $idEmpresa = (int)$todasEmpresas[0]['id_empresa'];
+        } elseif (!$idEmpresa && !$esSuperAdmin) {
             $todasEmp = $empresaModel->obtenerTodas();
             if (!empty($todasEmp)) {
                 $idEmpresa = (int)$todasEmp[0]['id_empresa'];
@@ -25,21 +47,37 @@ class UserController {
 
         $empresaActual = $idEmpresa ? $empresaModel->obtenerPorId((int)$idEmpresa) : null;
         $racks = $sensorModel->obtenerRacksConUltimaLectura($idEmpresa ? (int)$idEmpresa : null);
-        $alertas = $sensorModel->obtenerAlertas($idEmpresa ? (int)$idEmpresa : null, false, 10);
+        $alertas = $sensorModel->obtenerAlertas($idEmpresa ? (int)$idEmpresa : null, false, 20);
         $historial24h = $sensorModel->obtenerHistorialLecturas($idEmpresa ? (int)$idEmpresa : null, null, 12);
         $equipoEmpresa = ($esJefeTi && $idEmpresa) ? $usuarioModel->obtenerPorEmpresa((int)$idEmpresa) : [];
-        $bitacoraEmpresa = ($esJefeTi && $idEmpresa) ? $sensorModel->obtenerBitacora((int)$idEmpresa, 12) : [];
+        $bitacoraEmpresa = ($esJefeTi && $idEmpresa) ? $sensorModel->obtenerBitacora((int)$idEmpresa, 30) : [];
+
+        $usuarioSesion = $usuarioModel->obtenerPorId($idUsuario);
+        $cambioPasswordRequerido = !empty($usuarioSesion['cambio_password_requerido']);
+        $_SESSION['cambio_password_requerido'] = $cambioPasswordRequerido ? 1 : 0;
 
         require_once 'views/user/dashboard.php';
     }
 
     /**
-     * Exclusivo para Jefe de TI (rol 4): Dar de alta un nuevo Rack IoT en su empresa.
+     * Exclusivo para Jefe de TI (rol 4) o SuperAdmin (rol 2): Dar de alta un nuevo Rack IoT en su empresa.
      */
     public function crearRack() {
+        $idUsuario = $this->verificarAutenticado();
         $rolUsuario = (int)($_SESSION['rol'] ?? 1);
+        $redirectSuffix = ($rolUsuario === 2 && !empty($_POST['id_empresa'])) ? '&id_empresa=' . (int)$_POST['id_empresa'] : '';
+
         if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($rolUsuario === 4 || $rolUsuario === 2)) {
-            $idEmpresa = (int)($_SESSION['id_empresa'] ?? $_POST['id_empresa'] ?? 1);
+            $idEmpresa = ($rolUsuario === 2 && !empty($_POST['id_empresa']))
+                ? (int)$_POST['id_empresa']
+                : (int)($_SESSION['id_empresa'] ?? 1);
+
+            $empresaModel = new Empresa();
+            if (method_exists($empresaModel, 'puedeCrearRack') && !$empresaModel->puedeCrearRack($idEmpresa)) {
+                header("Location: " . BASE_URL . "/index.php?page=user" . $redirectSuffix . "&error=limite_racks");
+                exit();
+            }
+
             $codigoRack = strtoupper(htmlspecialchars(trim($_POST['codigo_rack'] ?? 'RACK-NEW')));
             $nombreRack = htmlspecialchars(trim($_POST['nombre_rack'] ?? 'Nuevo Rack'));
             $ubicacion = htmlspecialchars(trim($_POST['ubicacion'] ?? 'Site Principal'));
@@ -49,20 +87,25 @@ class UserController {
 
             $sensorModel = new Sensor();
             $sensorModel->crearRack($idEmpresa, $codigoRack, $nombreRack, $ubicacion, $tempMax, $humMax, $kwMax);
-            (new Usuario())->registrarBitacora($idEmpresa, $_SESSION['usuario_id'] ?? null, 'CREAR_RACK', "Jefe de TI agregó el rack $codigoRack ($nombreRack)");
+            (new Usuario())->registrarBitacora($idEmpresa, $idUsuario, 'CREAR_RACK', "Agregó el rack $codigoRack ($nombreRack)");
         }
-        header("Location: " . BASE_URL . "/index.php?page=user&msg=rack_creado");
+        header("Location: " . BASE_URL . "/index.php?page=user" . $redirectSuffix . "&msg=rack_creado");
         exit();
     }
 
     /**
-     * Exclusivo para Jefe de TI (rol 4): Configurar umbrales de alerta de un Rack.
+     * Exclusivo para Jefe de TI (rol 4) o SuperAdmin (rol 2): Configurar umbrales de alerta de un Rack.
      */
     public function actualizarRack() {
+        $idUsuario = $this->verificarAutenticado();
         $rolUsuario = (int)($_SESSION['rol'] ?? 1);
+        $redirectSuffix = ($rolUsuario === 2 && !empty($_POST['id_empresa'])) ? '&id_empresa=' . (int)$_POST['id_empresa'] : '';
+
         if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($rolUsuario === 4 || $rolUsuario === 2)) {
             $idRack = (int)($_POST['id_rack'] ?? 0);
-            $idEmpresa = (int)($_SESSION['id_empresa'] ?? $_POST['id_empresa'] ?? 1);
+            $idEmpresa = ($rolUsuario === 2 && !empty($_POST['id_empresa']))
+                ? (int)$_POST['id_empresa']
+                : (int)($_SESSION['id_empresa'] ?? 1);
             $nombreRack = htmlspecialchars(trim($_POST['nombre_rack'] ?? ''));
             $ubicacion = htmlspecialchars(trim($_POST['ubicacion'] ?? ''));
             $tempMax = (float)($_POST['temp_max'] ?? 27.0);
@@ -72,23 +115,36 @@ class UserController {
             if ($idRack > 0) {
                 $sensorModel = new Sensor();
                 $sensorModel->actualizarUmbralesRack($idRack, $idEmpresa, $nombreRack, $ubicacion, $tempMax, $humMax, $kwMax);
-                (new Usuario())->registrarBitacora($idEmpresa, $_SESSION['usuario_id'] ?? null, 'UMBRALES_RACK', "Jefe de TI actualizó umbrales de Rack #$idRack (Temp máx: {$tempMax}°C)");
+                (new Usuario())->registrarBitacora($idEmpresa, $idUsuario, 'UMBRALES_RACK', "Actualizó umbrales de Rack #$idRack (Temp máx: {$tempMax}°C)");
             }
         }
-        header("Location: " . BASE_URL . "/index.php?page=user&msg=umbrales_actualizados");
+        header("Location: " . BASE_URL . "/index.php?page=user" . $redirectSuffix . "&msg=umbrales_actualizados");
         exit();
     }
 
     public function resolverAlerta() {
+        $idUsuario = $this->verificarAutenticado();
+        $rolUsuario = (int)($_SESSION['rol'] ?? 1);
+        $redirectSuffix = ($rolUsuario === 2 && !empty($_GET['id_empresa'])) ? '&id_empresa=' . (int)$_GET['id_empresa'] : '';
+
         if (isset($_GET['id'])) {
-            $idEmpresa = isset($_SESSION['id_empresa']) ? (int)$_SESSION['id_empresa'] : null;
-            (new Sensor())->resolverAlerta((int)$_GET['id'], $idEmpresa);
+            $idEmpresa = ($rolUsuario === 2 && !empty($_GET['id_empresa']))
+                ? (int)$_GET['id_empresa']
+                : (isset($_SESSION['id_empresa']) ? (int)$_SESSION['id_empresa'] : null);
+            $ok = (new Sensor())->resolverAlerta((int)$_GET['id'], $idEmpresa);
+            if ($ok) {
+                (new Usuario())->registrarBitacora($idEmpresa, $idUsuario, 'ALERTA_RESUELTA', "Alerta #" . (int)$_GET['id'] . " marcada como atendida");
+            }
         }
-        header("Location: " . BASE_URL . "/index.php?page=user&msg=alerta_resuelta");
+        header("Location: " . BASE_URL . "/index.php?page=user" . $redirectSuffix . "&msg=alerta_resuelta");
         exit();
     }
 
     public function simularLectura() {
+        $this->verificarAutenticado();
+        $rolUsuario = (int)($_SESSION['rol'] ?? 1);
+        $redirectSuffix = ($rolUsuario === 2 && !empty($_POST['id_empresa'])) ? '&id_empresa=' . (int)$_POST['id_empresa'] : '';
+
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $idRack = (int)($_POST['id_rack'] ?? 1);
             $temp = (float)($_POST['temperatura'] ?? 23.0);
@@ -98,13 +154,13 @@ class UserController {
 
             (new Sensor())->registrarLectura($idRack, $temp, $hum, $kw, $puerta);
         }
-        header("Location: " . BASE_URL . "/index.php?page=user&msg=telemetria_registrada");
+        header("Location: " . BASE_URL . "/index.php?page=user" . $redirectSuffix . "&msg=telemetria_registrada");
         exit();
     }
 
     public function perfil() {
+        $idUsuario = $this->verificarAutenticado();
         $usuarioModel = new Usuario();
-        $idUsuario = (int)($_SESSION['usuario_id'] ?? 1);
         $usuario = $usuarioModel->obtenerPorId($idUsuario);
         if ($usuario && empty($usuario['mfa_secret'])) {
             $secreto = TOTP::generarSecreto();
@@ -116,22 +172,47 @@ class UserController {
     }
 
     public function actualizarPerfil() {
-        if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_SESSION['usuario_id'])) {
-            $idUsuario = (int)$_SESSION['usuario_id'];
-            $nombre = htmlspecialchars(trim($_POST['nombre_usuario'] ?? ''));
-            $apellidos = htmlspecialchars(trim($_POST['apellidos_usuario'] ?? ''));
+        $idUsuario = $this->verificarAutenticado();
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            $usuarioModel = new Usuario();
+            $actual = $usuarioModel->obtenerPorId($idUsuario);
+            $nombre = htmlspecialchars(trim($_POST['nombre_usuario'] ?? ($actual['nombre_usuario'] ?? '')));
+            $apellidos = htmlspecialchars(trim($_POST['apellidos_usuario'] ?? ($actual['apellidos'] ?? '')));
             $password = trim($_POST['password'] ?? '');
-
-            $hash = null;
-            if (!empty($password) && strlen($password) >= 8) {
-                $hash = password_hash($password, PASSWORD_BCRYPT);
+            $confirm = trim($_POST['confirm_password'] ?? '');
+            $redirectTo = trim($_POST['redirect_to'] ?? 'perfil');
+            $allowedRedirects = ['perfil', 'user', 'admin', 'representante'];
+            if (!in_array($redirectTo, $allowedRedirects, true)) {
+                $redirectTo = 'perfil';
             }
 
-            $usuarioModel = new Usuario();
+            if ($password !== '') {
+                if (strlen($password) < 8) {
+                    header("Location: " . BASE_URL . "/index.php?page=" . $redirectTo . "&error=password_corta");
+                    exit();
+                }
+                if ($confirm !== '' && $password !== $confirm) {
+                    header("Location: " . BASE_URL . "/index.php?page=" . $redirectTo . "&error=password_no_coincide");
+                    exit();
+                }
+            }
+
+            $hash = $password !== '' ? password_hash($password, PASSWORD_BCRYPT) : null;
+
             $usuarioModel->actualizarPerfil($idUsuario, $nombre, $apellidos, $hash);
             $_SESSION['nombre_usuario'] = $nombre;
             $_SESSION['apellidos'] = $apellidos;
-            header("Location: " . BASE_URL . "/index.php?page=perfil&msg=perfil_actualizado");
+            if ($hash !== null) {
+                $_SESSION['cambio_password_requerido'] = 0;
+                $usuarioModel->registrarBitacora(
+                    $_SESSION['id_empresa'] ?? null,
+                    $idUsuario,
+                    'PASSWORD_ACTUALIZADA',
+                    'El usuario actualizó su contraseña de acceso de forma segura'
+                );
+            }
+            $msg = $hash !== null ? 'password_actualizada' : 'perfil_actualizado';
+            header("Location: " . BASE_URL . "/index.php?page=" . $redirectTo . "&msg=" . $msg);
             exit();
         }
         header("Location: " . BASE_URL . "/index.php?page=perfil");
@@ -139,15 +220,16 @@ class UserController {
     }
 
     public function subirFoto() {
-        if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_FILES['foto']) && isset($_SESSION['usuario_id'])) {
+        $idUsuario = $this->verificarAutenticado();
+        if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_FILES['foto'])) {
             $file = $_FILES['foto'];
             if ($file['error'] === UPLOAD_ERR_OK) {
                 $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
                 if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp'])) {
-                    $nuevoNombre = 'avatar_' . (int)$_SESSION['usuario_id'] . '_' . time() . '.' . $ext;
+                    $nuevoNombre = 'avatar_' . $idUsuario . '_' . time() . '.' . $ext;
                     $destino = __DIR__ . '/../assets/uploads/' . $nuevoNombre;
                     if (move_uploaded_file($file['tmp_name'], $destino)) {
-                        (new Usuario())->actualizarFoto((int)$_SESSION['usuario_id'], $nuevoNombre);
+                        (new Usuario())->actualizarFoto($idUsuario, $nuevoNombre);
                         $_SESSION['foto_perfil'] = $nuevoNombre;
                     }
                 }

@@ -2,7 +2,7 @@
 header('Content-Type: application/json; charset=utf-8');
 header('Access-Control-Allow-Origin: *');
 header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization, X-API-Key');
+header('Access-Control-Allow-Headers: Content-Type, Authorization, X-API-Key, ngrok-skip-browser-warning');
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(200);
@@ -120,7 +120,10 @@ switch ($endpoint) {
                 'GET  /api/v1/index.php?endpoint=telemetry' => 'Historial de lecturas de sensores',
                 'POST /api/v1/index.php?endpoint=telemetry' => 'Enviar lectura desde placa IoT (ESP32) o Postman',
                 'GET  /api/v1/index.php?endpoint=alerts' => 'Listar alertas críticas y advertencias',
-                'POST /api/v1/index.php?endpoint=alerts/resolve' => 'Marcar alerta como atendida'
+                'POST /api/v1/index.php?endpoint=alerts/resolve' => 'Marcar alerta como atendida',
+                'GET  /api/v1/index.php?endpoint=audit' => 'Bitácora de logs y correos institucionales activos (Jefe de TI / SuperAdmin)',
+                'GET  /api/v1/index.php?endpoint=profile' => 'Consultar perfil del usuario autenticado, estado MFA y QR TOTP',
+                'POST /api/v1/index.php?endpoint=profile' => 'Actualizar nombre, apellidos y contraseña del usuario autenticado'
             ]
         ]);
         break;
@@ -149,7 +152,10 @@ switch ($endpoint) {
             $secreto = TOTP::generarSecreto();
             $usuarioModel->guardarSecretoMfa((int)$usuario['id_usuario'], $secreto, 0);
             $usuario['mfa_secret'] = $secreto;
+            $usuario['mfa_enabled'] = 0;
         }
+
+        $mfaSetupRequired = ((int)($usuario['mfa_enabled'] ?? 0) === 0);
 
         $tempToken = JwtHelper::generarToken([
             'id_usuario' => (int)$usuario['id_usuario'],
@@ -157,13 +163,14 @@ switch ($endpoint) {
             'mfa_pending' => true
         ], 600);
 
-        jsonResponse(200, [
+        $respLogin = [
             'ok' => true,
             'status' => 'MFA_REQUIRED',
-            'message' => 'Credenciales primarias válidas. Ingresa el código de 6 dígitos de Google Authenticator en auth/mfa-verify.',
+            'mfa_setup_required' => $mfaSetupRequired,
+            'message' => $mfaSetupRequired
+                ? 'Vincula tu cuenta en Google Authenticator con el QR o clave Base32 e ingresa el código de 6 dígitos.'
+                : 'Credenciales primarias válidas. Ingresa el código de 6 dígitos de Google Authenticator.',
             'temp_token' => $tempToken,
-            'mfa_setup_qr_url' => TOTP::obtenerQrImageUrl($usuario['correo_electronico'], $usuario['mfa_secret'], MFA_ISSUER),
-            'codigo_totp_actual_para_pruebas_postman' => TOTP::obtenerCodigo($usuario['mfa_secret']),
             'usuario' => [
                 'id_usuario' => (int)$usuario['id_usuario'],
                 'nombre' => $usuario['nombre_usuario'] . ' ' . $usuario['apellidos'],
@@ -172,9 +179,15 @@ switch ($endpoint) {
                 'id_rol' => (int)$usuario['id_rol'],
                 'id_empresa' => $usuario['id_empresa'] ? (int)$usuario['id_empresa'] : null,
                 'empresa' => $usuario['nombre_empresa'] ?? 'SysMonitor Global',
-                'slug_dominio' => $usuario['slug_dominio'] ?? null
+                'slug_dominio' => $usuario['slug_dominio'] ?? null,
+                'cambio_password_requerido' => !empty($usuario['cambio_password_requerido'])
             ]
-        ]);
+        ];
+        if ($mfaSetupRequired) {
+            $respLogin['mfa_setup_qr_url'] = TOTP::obtenerQrImageUrl($usuario['correo_electronico'], $usuario['mfa_secret'], MFA_ISSUER);
+            $respLogin['mfa_secret'] = $usuario['mfa_secret'];
+        }
+        jsonResponse(200, $respLogin);
         break;
 
     // ----------------------------------------------------------
@@ -189,12 +202,17 @@ switch ($endpoint) {
         $nombre = trim($body['nombre'] ?? 'Representante');
         $apellidos = trim($body['apellidos'] ?? 'Corporativo');
 
-        if (empty($correo)) {
-            jsonResponse(400, ['ok' => false, 'error' => 'El campo correo es obligatorio.']);
+        if (empty($correo) || !filter_var($correo, FILTER_VALIDATE_EMAIL)) {
+            jsonResponse(400, ['ok' => false, 'error' => 'Proporciona un correo válido de Google o Microsoft.']);
         }
 
         $usuarioModel = new Usuario();
         $usuario = $usuarioModel->obtenerOCrearRepresentanteOAuth($provider, $provider . '_' . md5($correo), $nombre, $apellidos, $correo);
+        if (!$usuario) {
+            jsonResponse(500, ['ok' => false, 'error' => 'No fue posible iniciar sesión OAuth 2.0.']);
+        }
+
+        $mfaSetupRequired = ((int)($usuario['mfa_enabled'] ?? 0) === 0);
 
         $tempToken = JwtHelper::generarToken([
             'id_usuario' => (int)$usuario['id_usuario'],
@@ -202,23 +220,28 @@ switch ($endpoint) {
             'mfa_pending' => true
         ], 600);
 
-        jsonResponse(200, [
+        $respOauth = [
             'ok' => true,
             'status' => 'MFA_REQUIRED',
+            'mfa_setup_required' => $mfaSetupRequired,
             'provider' => $provider,
             'temp_token' => $tempToken,
-            'mfa_setup_qr_url' => TOTP::obtenerQrImageUrl($usuario['correo_electronico'], $usuario['mfa_secret'], MFA_ISSUER),
-            'codigo_totp_actual_para_pruebas_postman' => TOTP::obtenerCodigo($usuario['mfa_secret']),
             'usuario' => [
                 'id_usuario' => (int)$usuario['id_usuario'],
                 'id_empresa' => $usuario['id_empresa'] ? (int)$usuario['id_empresa'] : null,
                 'nombre' => $usuario['nombre_usuario'] . ' ' . $usuario['apellidos'],
                 'correo' => $usuario['correo_electronico'],
-                'rol' => 'representante',
-                'id_rol' => 3,
-                'empresa' => $usuario['nombre_empresa'] ?? 'Sin empresa asignada'
+                'rol' => $usuario['nombre_rol'] ?? 'representante',
+                'id_rol' => (int)($usuario['id_rol'] ?? 3),
+                'empresa' => $usuario['nombre_empresa'] ?? 'Sin empresa asignada',
+                'cambio_password_requerido' => !empty($usuario['cambio_password_requerido'])
             ]
-        ]);
+        ];
+        if ($mfaSetupRequired) {
+            $respOauth['mfa_setup_qr_url'] = TOTP::obtenerQrImageUrl($usuario['correo_electronico'], $usuario['mfa_secret'], MFA_ISSUER);
+            $respOauth['mfa_secret'] = $usuario['mfa_secret'];
+        }
+        jsonResponse(200, $respOauth);
         break;
 
     // ----------------------------------------------------------
@@ -320,9 +343,9 @@ switch ($endpoint) {
         jsonResponse(201, [
             'ok' => true,
             'status' => 'MFA_REQUIRED',
-            'message' => 'Empresa activada con Rack-01, Jefe de TI inicial y credenciales enviadas por SMTP. Verifica MFA para acceder.',
+            'mfa_setup_required' => true,
+            'message' => 'Empresa activada con Rack-01, Jefe de TI inicial y credenciales enviadas por SMTP. Vincula Google Authenticator para acceder.',
             'temp_token' => $tempToken,
-            'codigo_totp_actual_para_pruebas_postman' => TOTP::obtenerCodigo($usuarioActualizado['mfa_secret']),
             'mfa_setup_qr_url' => TOTP::obtenerQrImageUrl($usuarioActualizado['correo_electronico'], $usuarioActualizado['mfa_secret'], MFA_ISSUER),
             'mfa_secret' => $usuarioActualizado['mfa_secret'],
             'empresa' => [
@@ -342,7 +365,8 @@ switch ($endpoint) {
                 'rol' => $usuarioActualizado['nombre_rol'] ?? 'representante',
                 'id_rol' => (int)$usuarioActualizado['id_rol'],
                 'empresa' => $registroEmpresa['nombre_empresa'],
-                'slug_dominio' => $registroEmpresa['dominio_institucional']
+                'slug_dominio' => $registroEmpresa['dominio_institucional'],
+                'cambio_password_requerido' => false
             ]
         ]);
         break;
@@ -354,41 +378,69 @@ switch ($endpoint) {
         if ($method !== 'POST') {
             jsonResponse(405, ['ok' => false, 'error' => 'Método no permitido. Usa POST.']);
         }
-        $codigoMfa = trim((string)($body['codigo_mfa'] ?? $body['otp'] ?? ''));
-        $tempToken = trim($body['temp_token'] ?? '');
-        $correoDirecto = strtolower(trim($body['correo'] ?? ''));
+        $codigoMfa = preg_replace('/\s+/', '', trim((string)($body['codigo_mfa'] ?? $body['otp'] ?? '')));
+        $tempToken = trim((string)($body['temp_token'] ?? ''));
+
+        if ($tempToken === '') {
+            jsonResponse(401, ['ok' => false, 'error' => 'Se requiere temp_token válido emitido por auth/login o auth/oauth.']);
+        }
+
+        $decoded = JwtHelper::validarToken($tempToken);
+        if (!$decoded || empty($decoded['id_usuario']) || empty($decoded['mfa_pending'])) {
+            jsonResponse(401, ['ok' => false, 'error' => 'Sesión pre-MFA inválida o expirada. Vuelve a iniciar sesión.']);
+        }
 
         $usuarioModel = new Usuario();
-        $usuario = null;
-
-        if (!empty($tempToken)) {
-            $decoded = JwtHelper::validarToken($tempToken);
-            if ($decoded && !empty($decoded['id_usuario'])) {
-                $usuario = $usuarioModel->obtenerPorId((int)$decoded['id_usuario']);
-            }
-        } elseif (!empty($correoDirecto)) {
-            $usuario = $usuarioModel->obtenerPorCorreo($correoDirecto);
-        }
+        $usuario = $usuarioModel->obtenerPorId((int)$decoded['id_usuario']);
 
         if (!$usuario) {
-            jsonResponse(401, ['ok' => false, 'error' => 'Sesión pre-MFA no encontrada. Ejecuta primero auth/login.']);
+            jsonResponse(401, ['ok' => false, 'error' => 'Cuenta no encontrada para esta sesión pre-MFA.']);
         }
 
-        if (!TOTP::verificarCodigo($usuario['mfa_secret'], $codigoMfa)) {
-            jsonResponse(401, [
+        $idUsuario = (int)$usuario['id_usuario'];
+        $idEmpresaLog = $usuario['id_empresa'] ? (int)$usuario['id_empresa'] : null;
+        $maxIntentos = 5;
+        $ventanaMinutos = 10;
+        $fallosRecientes = $usuarioModel->contarFallosMfaRecientes($idUsuario, $ventanaMinutos);
+
+        if ($fallosRecientes >= $maxIntentos) {
+            $usuarioModel->registrarBitacora(
+                $idEmpresaLog,
+                $idUsuario,
+                'API_MFA_LOCKOUT',
+                "Bloqueo temporal de MFA API tras {$fallosRecientes} fallos en {$ventanaMinutos} min"
+            );
+            jsonResponse(429, [
                 'ok' => false,
-                'error' => 'Código de Google Authenticator inválido o expirado.',
-                'hint_codigo_actual_demo' => TOTP::obtenerCodigo($usuario['mfa_secret'])
+                'error' => "Demasiados intentos fallidos. Verificación MFA bloqueada durante {$ventanaMinutos} minutos.",
+                'intentos_restantes' => 0
             ]);
         }
 
-        $usuarioModel->activarMfa((int)$usuario['id_usuario']);
+        if (!TOTP::verificarCodigo($usuario['mfa_secret'], $codigoMfa)) {
+            $usuarioModel->registrarBitacora(
+                $idEmpresaLog,
+                $idUsuario,
+                'API_MFA_FAIL',
+                "Intento fallido de código Google Authenticator vía API"
+            );
+            $restantes = max(0, $maxIntentos - ($fallosRecientes + 1));
+            jsonResponse(401, [
+                'ok' => false,
+                'error' => $restantes > 0
+                    ? "Código de Google Authenticator inválido o expirado. Te quedan {$restantes} intento(s)."
+                    : "Código inválido. Límite de intentos alcanzado; espera {$ventanaMinutos} minutos.",
+                'intentos_restantes' => $restantes
+            ]);
+        }
+
+        $usuarioModel->activarMfa($idUsuario);
         $idEmpresaUsuario = $usuario['id_empresa']
             ? (int)$usuario['id_empresa']
             : ((int)$usuario['id_rol'] === 3 ? null : 1);
 
         $jwtFinal = JwtHelper::generarToken([
-            'id_usuario' => (int)$usuario['id_usuario'],
+            'id_usuario' => $idUsuario,
             'id_empresa' => $idEmpresaUsuario,
             'id_rol' => (int)$usuario['id_rol'],
             'rol' => $usuario['nombre_rol'] ?? 'operador',
@@ -398,7 +450,7 @@ switch ($endpoint) {
 
         $usuarioModel->registrarBitacora(
             $idEmpresaUsuario,
-            (int)$usuario['id_usuario'],
+            $idUsuario,
             'API_MFA_OK',
             "Token JWT emitido tras validar Google Authenticator"
         );
@@ -410,14 +462,15 @@ switch ($endpoint) {
             'token_type' => 'Bearer',
             'expires_in' => JWT_EXPIRE_SECONDS,
             'usuario' => [
-                'id_usuario' => (int)$usuario['id_usuario'],
+                'id_usuario' => $idUsuario,
                 'id_empresa' => $idEmpresaUsuario,
                 'nombre' => $usuario['nombre_usuario'] . ' ' . $usuario['apellidos'],
                 'correo' => $usuario['correo_electronico'],
                 'id_rol' => (int)$usuario['id_rol'],
                 'rol' => $usuario['nombre_rol'] ?? 'operador',
                 'empresa' => $usuario['nombre_empresa'] ?? ($idEmpresaUsuario ? 'InfraOps Cloud & DataCenter' : 'Sin empresa asignada'),
-                'slug_dominio' => $usuario['slug_dominio'] ?? null
+                'slug_dominio' => $usuario['slug_dominio'] ?? null,
+                'cambio_password_requerido' => !empty($usuario['cambio_password_requerido'])
             ]
         ]);
         break;
@@ -462,10 +515,14 @@ switch ($endpoint) {
             }
 
             $empresas = $empresaModel->obtenerTodas();
+            $solicitudesGlobales = ((int)($auth['id_rol'] ?? 0) === 2)
+                ? $empresaModel->obtenerSolicitudesPendientes()
+                : [];
             jsonResponse(200, [
                 'ok' => true,
                 'total' => count($empresas),
                 'empresas' => $empresas,
+                'solicitudes' => $solicitudesGlobales,
                 'correos_enviados' => $mailerService->obtenerCorreos(null, 30),
                 'planes_disponibles' => defined('B2B_PLANS') ? B2B_PLANS : []
             ]);
@@ -589,18 +646,28 @@ switch ($endpoint) {
         $mailerService = new MailerService();
         // Si se envía id_solicitud y es SuperAdmin, aprueba y genera el correo institucional
         if (!empty($body['id_solicitud'])) {
+            if ((int)($auth['id_rol'] ?? 0) !== 2) {
+                jsonResponse(403, ['ok' => false, 'error' => 'Solo los SuperAdmins pueden aprobar solicitudes de correos institucionales.']);
+            }
             $creado = $empresaModel->aprobarYGenerarCorreoInstitucional(
                 (int)$body['id_solicitud'],
-                $body['correo_personalizado'] ?? null,
-                $body['password_temporal'] ?? null
+                !empty($body['correo_personalizado']) ? trim((string)$body['correo_personalizado']) : null,
+                !empty($body['password_temporal']) ? trim((string)$body['password_temporal']) : null
             );
             if (!$creado) {
-                jsonResponse(400, ['ok' => false, 'error' => 'No fue posible emitir el correo institucional.']);
+                jsonResponse(400, ['ok' => false, 'error' => 'No fue posible emitir el correo institucional (revisa si ya fue aprobada o el correo ya existe).']);
             }
+            (new Usuario())->registrarBitacora(
+                null,
+                (int)$auth['id_usuario'],
+                'APROBAR_SOLICITUD_CORREO',
+                "SuperAdmin aprobó solicitud #" . (int)$body['id_solicitud'] . " -> " . ($creado['correo_institucional'] ?? '')
+            );
             jsonResponse(201, [
                 'ok' => true,
                 'message' => 'Correo institucional creado y notificado por SMTP.',
-                'credenciales_institucionales' => $creado
+                'credenciales_institucionales' => $creado,
+                'solicitudes' => $empresaModel->obtenerSolicitudesPendientes()
             ]);
         }
 
@@ -650,9 +717,11 @@ switch ($endpoint) {
 
         if ($method === 'GET') {
             $racks = $idEmpresa ? $sensorModel->obtenerRacksConUltimaLectura($idEmpresa) : [];
+            $empresaInfo = $idEmpresa ? $empresaModel->obtenerPorId($idEmpresa) : null;
             jsonResponse(200, [
                 'ok' => true,
                 'id_empresa' => $idEmpresa,
+                'empresa' => $empresaInfo,
                 'total_racks' => count($racks),
                 'racks' => $racks
             ]);
@@ -777,6 +846,154 @@ switch ($endpoint) {
         $idAlerta = (int)($body['id_alerta'] ?? 0);
         $ok = $idEmpresa ? (new Sensor())->resolverAlerta($idAlerta, $idEmpresa) : false;
         jsonResponse(200, ['ok' => $ok, 'message' => 'Alerta marcada como resuelta.']);
+        break;
+
+    // ----------------------------------------------------------
+    // 9B. BITÁCORA DE LOGS Y CORREOS ACTIVOS (JEFE DE TI Y SUPERADMIN)
+    // ----------------------------------------------------------
+    case 'audit':
+        $auth = requireJwtAuth();
+        if ($method !== 'GET') {
+            jsonResponse(405, ['ok' => false, 'error' => 'Usa GET.']);
+        }
+        $idRol = (int)($auth['id_rol'] ?? 0);
+        if (!in_array($idRol, [2, 4], true)) {
+            jsonResponse(403, ['ok' => false, 'error' => 'Acceso reservado para Jefe de TI y SuperAdmin.']);
+        }
+
+        $sensorModel = new Sensor();
+        $usuarioModel = new Usuario();
+        $empresaModel = new Empresa();
+
+        $idEmpresaFiltro = null;
+        if ($idRol === 2) {
+            if (isset($_GET['id_empresa']) && $_GET['id_empresa'] !== '' && (int)$_GET['id_empresa'] > 0) {
+                $idEmpresaFiltro = (int)$_GET['id_empresa'];
+            }
+        } else {
+            $idEmpresaFiltro = resolverIdEmpresaUsuario($auth, [], $empresaModel);
+        }
+
+        $bitacora = $sensorModel->obtenerBitacora($idEmpresaFiltro, 40);
+        $rawCuentas = $idEmpresaFiltro !== null
+            ? $usuarioModel->obtenerPorEmpresa($idEmpresaFiltro)
+            : $usuarioModel->obtenerTodos();
+
+        $cuentasActivas = [];
+        foreach ($rawCuentas as $c) {
+            $cuentasActivas[] = [
+                'id_usuario' => (int)($c['id_usuario'] ?? 0),
+                'id_empresa' => isset($c['id_empresa']) ? (int)$c['id_empresa'] : $idEmpresaFiltro,
+                'nombre_usuario' => $c['nombre_usuario'] ?? '',
+                'apellidos' => $c['apellidos'] ?? '',
+                'nombre_completo' => trim(($c['nombre_usuario'] ?? '') . ' ' . ($c['apellidos'] ?? '')),
+                'correo_electronico' => $c['correo_electronico'] ?? '',
+                'id_rol' => (int)($c['id_rol'] ?? 1),
+                'nombre_rol' => $c['nombre_rol'] ?? 'operador',
+                'nombre_empresa' => $c['nombre_empresa'] ?? null,
+                'oauth_provider' => $c['oauth_provider'] ?? 'institucional',
+                'mfa_enabled' => !empty($c['mfa_enabled']),
+                'fecha_creacion' => $c['fecha_creacion'] ?? ''
+            ];
+        }
+
+        jsonResponse(200, [
+            'ok' => true,
+            'id_empresa' => $idEmpresaFiltro,
+            'total_logs' => count($bitacora),
+            'total_cuentas' => count($cuentasActivas),
+            'bitacora' => $bitacora,
+            'cuentas_activas' => $cuentasActivas
+        ]);
+        break;
+
+    // ----------------------------------------------------------
+    // 10. PERFIL DEL USUARIO AUTENTICADO Y SEGURIDAD MFA (TOTP)
+    // ----------------------------------------------------------
+    case 'profile':
+        $auth = requireJwtAuth();
+        $usuarioModel = new Usuario();
+        $idUsuario = (int)$auth['id_usuario'];
+        $usuario = $usuarioModel->obtenerPorId($idUsuario);
+        if (!$usuario) {
+            jsonResponse(404, ['ok' => false, 'error' => 'Usuario no encontrado.']);
+        }
+
+        if ($method === 'GET') {
+            if (empty($usuario['mfa_secret'])) {
+                $secreto = TOTP::generarSecreto();
+                $usuarioModel->guardarSecretoMfa($idUsuario, $secreto, 0);
+                $usuario['mfa_secret'] = $secreto;
+            }
+            jsonResponse(200, [
+                'ok' => true,
+                'perfil' => [
+                    'id_usuario' => (int)$usuario['id_usuario'],
+                    'nombre_usuario' => $usuario['nombre_usuario'] ?? '',
+                    'apellidos' => $usuario['apellidos'] ?? '',
+                    'nombre_completo' => trim(($usuario['nombre_usuario'] ?? '') . ' ' . ($usuario['apellidos'] ?? '')),
+                    'correo_electronico' => $usuario['correo_electronico'] ?? '',
+                    'id_rol' => (int)($usuario['id_rol'] ?? 1),
+                    'nombre_rol' => $usuario['nombre_rol'] ?? 'operador',
+                    'id_empresa' => $usuario['id_empresa'] ? (int)$usuario['id_empresa'] : null,
+                    'nombre_empresa' => $usuario['nombre_empresa'] ?? 'SysMonitor Global',
+                    'cambio_password_requerido' => !empty($usuario['cambio_password_requerido']),
+                    'mfa_enabled' => !empty($usuario['mfa_enabled']),
+                    'mfa_secret' => $usuario['mfa_secret'],
+                    'mfa_qr_url' => TOTP::obtenerQrImageUrl($usuario['correo_electronico'], $usuario['mfa_secret'], MFA_ISSUER)
+                ]
+            ]);
+        }
+
+        if ($method === 'POST') {
+            $nombre = htmlspecialchars(trim((string)($body['nombre_usuario'] ?? $body['nombre'] ?? $usuario['nombre_usuario'] ?? '')));
+            $apellidos = htmlspecialchars(trim((string)($body['apellidos'] ?? $usuario['apellidos'] ?? '')));
+            $nuevaPass = (string)($body['password'] ?? $body['nueva_contrasena'] ?? '');
+
+            if ($nombre === '' || $apellidos === '') {
+                jsonResponse(400, ['ok' => false, 'error' => 'Nombre y apellidos son obligatorios.']);
+            }
+            $hash = null;
+            if ($nuevaPass !== '') {
+                if (strlen($nuevaPass) < 8) {
+                    jsonResponse(400, ['ok' => false, 'error' => 'La nueva contraseña debe tener al menos 8 caracteres.']);
+                }
+                $hash = password_hash($nuevaPass, PASSWORD_BCRYPT);
+            }
+
+            $ok = $usuarioModel->actualizarPerfil($idUsuario, $nombre, $apellidos, $hash);
+            if (!$ok) {
+                jsonResponse(500, ['ok' => false, 'error' => 'No se pudo actualizar el perfil.']);
+            }
+            $usuarioModel->registrarBitacora(
+                $usuario['id_empresa'] ? (int)$usuario['id_empresa'] : null,
+                $idUsuario,
+                $hash ? 'PASSWORD_ACTUALIZADA' : 'PERFIL_ACTUALIZADO',
+                'Actualización de perfil desde App Móvil' . ($hash ? ' (incluye contraseña)' : '')
+            );
+            $actualizado = $usuarioModel->obtenerPorId($idUsuario);
+            jsonResponse(200, [
+                'ok' => true,
+                'message' => $hash ? 'Contraseña y perfil actualizados correctamente.' : 'Perfil actualizado correctamente.',
+                'perfil' => [
+                    'id_usuario' => (int)$actualizado['id_usuario'],
+                    'nombre_usuario' => $actualizado['nombre_usuario'] ?? $nombre,
+                    'apellidos' => $actualizado['apellidos'] ?? $apellidos,
+                    'nombre_completo' => trim(($actualizado['nombre_usuario'] ?? $nombre) . ' ' . ($actualizado['apellidos'] ?? $apellidos)),
+                    'correo_electronico' => $actualizado['correo_electronico'] ?? '',
+                    'id_rol' => (int)($actualizado['id_rol'] ?? 1),
+                    'nombre_rol' => $actualizado['nombre_rol'] ?? 'operador',
+                    'nombre_empresa' => $actualizado['nombre_empresa'] ?? 'SysMonitor Global',
+                    'cambio_password_requerido' => !empty($actualizado['cambio_password_requerido']),
+                    'mfa_enabled' => !empty($actualizado['mfa_enabled']),
+                    'mfa_secret' => $actualizado['mfa_secret'] ?? '',
+                    'mfa_qr_url' => !empty($actualizado['mfa_secret'])
+                        ? TOTP::obtenerQrImageUrl($actualizado['correo_electronico'], $actualizado['mfa_secret'], MFA_ISSUER)
+                        : ''
+                ]
+            ]);
+        }
+        jsonResponse(405, ['ok' => false, 'error' => 'Método no permitido. Usa GET o POST.']);
         break;
 
     default:

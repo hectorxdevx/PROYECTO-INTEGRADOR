@@ -238,15 +238,19 @@
 
               <!-- Accesos rápidos de prueba ocultos por defecto para no saturar -->
               <div id="demoBox" class="d-none mt-3 p-3 rounded-4 border" style="background: var(--ac-bg-secondary); border-color: var(--ac-border) !important;">
+                <div class="small fw-bold text-primary mb-2">ACCESOS DE PRUEBA (4 ROLES):</div>
                 <div class="d-flex flex-wrap gap-2">
+                  <button type="button" class="demo-credential-btn" onclick="fillDemoLogin('admin@sysmonitor.com', 'Admin123!')">
+                    SuperAdmin
+                  </button>
                   <button type="button" class="demo-credential-btn" onclick="fillDemoLogin('alex.vargas@infraops.sysmonitor.com', 'InfraOps2026!')">
                     Jefe de TI
                   </button>
                   <button type="button" class="demo-credential-btn" onclick="fillDemoLogin('elena.torres@infraops.sysmonitor.com', 'InfraOps2026!')">
                     Operador
                   </button>
-                  <button type="button" class="demo-credential-btn" onclick="fillDemoLogin('admin@sysmonitor.com', 'Admin123!')">
-                    SuperAdmin
+                  <button type="button" class="demo-credential-btn" onclick="fillDemoLogin('carlos.mendoza@gmail.com', 'Rep12345!')">
+                    Representante
                   </button>
                 </div>
               </div>

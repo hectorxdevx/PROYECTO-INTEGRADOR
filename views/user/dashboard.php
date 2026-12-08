@@ -83,18 +83,66 @@
         </div>
 
         <div id="main">
-            <header class="mb-3 d-flex justify-content-between align-items-center">
+            <header class="mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
                 <a href="#" class="burger-btn d-block d-xl-none"><i class="bi bi-justify fs-3"></i></a>
-                <div class="d-flex align-items-center gap-2 ms-auto">
-                    <span class="ac-badge ac-badge-blue d-none d-sm-inline-flex">
-                        <i class="bi bi-building"></i>
-                        <?php echo htmlspecialchars($empresaActual['nombre_empresa'] ?? 'InfraOps Cloud & DataCenter'); ?>
-                    </span>
+                <div class="d-flex align-items-center gap-2 ms-auto flex-wrap">
+                    <?php if (!empty($esSuperAdmin) && !empty($todasEmpresas)): ?>
+                        <form action="<?php echo BASE_URL; ?>/index.php" method="GET" class="d-flex align-items-center gap-2">
+                            <input type="hidden" name="page" value="user">
+                            <select name="id_empresa" class="form-select form-select-sm rounded-pill px-3 fw-semibold" style="max-width: 240px;" onchange="this.form.submit()">
+                                <?php foreach ($todasEmpresas as $empOpt): ?>
+                                    <option value="<?php echo (int)$empOpt['id_empresa']; ?>" <?php echo ((int)$empOpt['id_empresa'] === (int)($idEmpresa ?? 0)) ? 'selected' : ''; ?>>
+                                        <?php echo htmlspecialchars($empOpt['nombre_empresa']); ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </form>
+                    <?php else: ?>
+                        <span class="ac-badge ac-badge-blue d-none d-sm-inline-flex">
+                            <i class="bi bi-building"></i>
+                            <?php echo htmlspecialchars($empresaActual['nombre_empresa'] ?? 'InfraOps Cloud & DataCenter'); ?>
+                        </span>
+                    <?php endif; ?>
                     <button type="button" class="ac-theme-btn">
                         <i class="bi bi-moon-stars-fill"></i> <span>Modo Oscuro</span>
                     </button>
                 </div>
             </header>
+
+            <?php if (isset($_GET['msg'])): ?>
+                <?php
+                    $userMsgMap = [
+                        'password_actualizada' => 'Contraseña actualizada correctamente. Ya no volverá a mostrarse el aviso inicial.',
+                        'rack_creado' => 'Nuevo Rack IoT registrado con su API Key.',
+                        'umbrales_actualizados' => 'Umbrales del rack actualizados correctamente.',
+                        'alerta_resuelta' => 'Alerta marcada como atendida.',
+                        'telemetria_registrada' => 'Lectura de telemetría IoT almacenada y evaluada.',
+                        'perfil_actualizado' => 'Datos del perfil actualizados.'
+                    ];
+                    $userMsg = $userMsgMap[$_GET['msg']] ?? 'Operación realizada correctamente.';
+                ?>
+                <div class="alert alert-success alert-dismissible fade show rounded-4 py-2 px-3 small mb-3 d-flex align-items-center gap-2">
+                    <i class="bi bi-check-circle-fill fs-5"></i>
+                    <span><?php echo htmlspecialchars($userMsg); ?></span>
+                    <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert" aria-label="Cerrar"></button>
+                </div>
+            <?php endif; ?>
+
+            <?php if (isset($_GET['error'])): ?>
+                <?php
+                    $userErrMap = [
+                        'limite_racks' => 'Has alcanzado el límite de racks de tu plan B2B actual.',
+                        'password_corta' => 'La nueva contraseña debe tener al menos 8 caracteres.',
+                        'password_no_coincide' => 'Las contraseñas ingresadas no coinciden.'
+                    ];
+                    $userErr = $userErrMap[$_GET['error']] ?? 'No fue posible completar la operación.';
+                ?>
+                <div class="alert alert-danger alert-dismissible fade show rounded-4 py-2 px-3 small mb-3 d-flex align-items-center gap-2">
+                    <i class="bi bi-exclamation-octagon-fill fs-5"></i>
+                    <span><?php echo htmlspecialchars($userErr); ?></span>
+                    <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert" aria-label="Cerrar"></button>
+                </div>
+            <?php endif; ?>
 
             <!-- Encabezado Minimalist Blue -->
             <div class="ac-bento-card ac-beam-top p-4 mb-4">
@@ -189,27 +237,40 @@
 
                     <div class="col-12 col-lg-4">
                         <div class="ac-bento-card p-4 h-100">
-                            <div class="d-flex justify-content-between align-items-center mb-3">
-                                <h5 class="fw-bold mb-0">Eventos y Alertas</h5>
-                                <span class="ac-badge ac-badge-danger"><?php echo count($alertas); ?> recientes</span>
+                            <?php
+                                $alertasActivas = array_values(array_filter($alertas, fn($a) => (int)($a['resuelta'] ?? 0) === 0));
+                            ?>
+                            <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+                                <div>
+                                    <h5 class="fw-bold mb-0">Eventos y Alertas</h5>
+                                    <span class="small" style="color: var(--ac-text-muted);"><?php echo count($alertasActivas); ?> activa(s)</span>
+                                </div>
+                                <div class="btn-group btn-group-sm rounded-pill p-1" style="background: var(--ac-bg-secondary);">
+                                    <button type="button" class="btn btn-sm btn-primary rounded-pill px-2 py-1 active" id="btnAlertsActivas" onclick="filterAlerts('activas')">Activas</button>
+                                    <button type="button" class="btn btn-sm btn-link text-decoration-none rounded-pill px-2 py-1" id="btnAlertsTodas" onclick="filterAlerts('todas')">Todas</button>
+                                </div>
                             </div>
-                            <div class="d-flex flex-column gap-2" style="max-height: 270px; overflow-y: auto;">
+                            <div class="d-flex flex-column gap-2" id="alertsListContainer" style="max-height: 270px; overflow-y: auto;">
                                 <?php if (!empty($alertas)): ?>
                                     <?php foreach ($alertas as $al): ?>
-                                        <div class="p-3 rounded-4 d-flex justify-content-between align-items-start gap-2" style="background: var(--ac-bg-secondary); border: 1px solid var(--ac-border);">
+                                        <?php $esResuelta = (int)($al['resuelta'] ?? 0) === 1; ?>
+                                        <div class="p-3 rounded-4 d-flex justify-content-between align-items-start gap-2 alert-item-row <?php echo $esResuelta ? 'd-none' : ''; ?>" data-resuelta="<?php echo $esResuelta ? '1' : '0'; ?>" style="background: var(--ac-bg-secondary); border: 1px solid var(--ac-border);">
                                             <div>
-                                                <div class="d-flex align-items-center gap-2 mb-1">
-                                                    <span class="ac-badge <?php echo $al['nivel'] === 'critical' ? 'ac-badge-danger' : 'ac-badge-warning'; ?>">
+                                                <div class="d-flex align-items-center gap-2 mb-1 flex-wrap">
+                                                    <span class="ac-badge <?php echo $esResuelta ? 'ac-badge-success' : ($al['nivel'] === 'critical' ? 'ac-badge-danger' : 'ac-badge-warning'); ?>">
                                                         <?php echo strtoupper(htmlspecialchars($al['codigo_rack'])); ?>
                                                     </span>
                                                     <strong class="small"><?php echo htmlspecialchars($al['tipo_alerta']); ?></strong>
+                                                    <?php if ($esResuelta): ?>
+                                                        <span class="ac-badge ac-badge-success" style="font-size: 0.65rem;">Resuelta</span>
+                                                    <?php endif; ?>
                                                 </div>
                                                 <p class="small mb-1" style="color: var(--ac-text-muted); font-size: 0.78rem;">
                                                     <?php echo htmlspecialchars($al['mensaje']); ?>
                                                 </p>
                                             </div>
-                                            <?php if ((int)$al['resuelta'] === 0): ?>
-                                                <a href="<?php echo BASE_URL; ?>/index.php?page=user_resolver_alerta&id=<?php echo (int)$al['id_alerta']; ?>" class="btn btn-sm btn-outline-success rounded-pill" title="Marcar como atendida">
+                                            <?php if (!$esResuelta): ?>
+                                                <a href="<?php echo BASE_URL; ?>/index.php?page=user_resolver_alerta&id=<?php echo (int)$al['id_alerta']; ?><?php echo !empty($esSuperAdmin) && !empty($idEmpresa) ? '&id_empresa=' . (int)$idEmpresa : ''; ?>" class="btn btn-sm btn-outline-success rounded-pill" title="Marcar como atendida">
                                                     <i class="bi bi-check2"></i>
                                                 </a>
                                             <?php endif; ?>
@@ -365,34 +426,49 @@
                     <?php endforeach; ?>
                 </div>
 
-                <!-- SECCIÓN EXCLUSIVA PARA EL JEFE DE TI: Equipo de Operadores y Bitácora Institucional -->
+                <!-- SECCIÓN EXCLUSIVA PARA EL JEFE DE TI Y SUPERADMIN: Correos Activos y Bitácora Institucional -->
                 <?php if ($esJefeTi): ?>
                 <div id="seccion-gestion-ti" class="row g-4 mt-2">
                     <div class="col-12 col-lg-6">
                         <div class="ac-bento-card p-4 h-100">
-                            <h5 class="fw-bold mb-1"><i class="bi bi-people-fill text-primary me-2"></i>Personal de TI de tu Institución</h5>
-                            <p class="small mb-3" style="color: var(--ac-text-muted);">Operadores y responsables con correo institucional activo.</p>
-                            <div class="table-responsive">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <h5 class="fw-bold mb-0"><i class="bi bi-people-fill text-primary me-2"></i>Correos Activos de tu Institución</h5>
+                                <span class="ac-badge ac-badge-blue"><?php echo count($equipoEmpresa); ?> cuentas</span>
+                            </div>
+                            <p class="small mb-3" style="color: var(--ac-text-muted);">Personal activo, rol asignado y verificación Google Authenticator.</p>
+                            <div class="table-responsive" style="max-height: 300px; overflow-y: auto;">
                                 <table class="table align-middle mb-0">
                                     <thead>
                                         <tr class="small text-uppercase" style="color: var(--ac-text-muted);">
                                             <th>Nombre</th>
                                             <th>Correo Institucional</th>
                                             <th>Rol</th>
+                                            <th>MFA</th>
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        <?php foreach ($equipoEmpresa as $miembro): ?>
-                                            <tr>
-                                                <td class="fw-semibold"><?php echo htmlspecialchars($miembro['nombre_usuario'] . ' ' . $miembro['apellidos']); ?></td>
-                                                <td><code class="text-primary"><?php echo htmlspecialchars($miembro['correo_electronico']); ?></code></td>
-                                                <td>
-                                                    <span class="ac-badge <?php echo (int)$miembro['id_rol'] === 4 ? 'ac-badge-blue' : 'ac-badge-success'; ?>">
-                                                        <?php echo htmlspecialchars($miembro['nombre_rol'] ?? 'operador'); ?>
-                                                    </span>
-                                                </td>
-                                            </tr>
-                                        <?php endforeach; ?>
+                                        <?php if (!empty($equipoEmpresa)): ?>
+                                            <?php foreach ($equipoEmpresa as $miembro): ?>
+                                                <?php
+                                                    $mfaActivo = !empty($miembro['mfa_enabled']);
+                                                    $mRolId = (int)($miembro['id_rol'] ?? 1);
+                                                    $mRolBadge = $mRolId === 4 ? 'ac-badge-blue' : ($mRolId === 3 ? 'ac-badge-warning' : 'ac-badge-success');
+                                                    $mRolNombre = $mRolId === 4 ? 'Jefe TI' : ($mRolId === 3 ? 'Representante' : ($mRolId === 2 ? 'SuperAdmin' : 'Operador'));
+                                                ?>
+                                                <tr>
+                                                    <td class="fw-semibold"><?php echo htmlspecialchars($miembro['nombre_usuario'] . ' ' . $miembro['apellidos']); ?></td>
+                                                    <td><code class="text-primary"><?php echo htmlspecialchars($miembro['correo_electronico']); ?></code></td>
+                                                    <td><span class="ac-badge <?php echo $mRolBadge; ?>"><?php echo htmlspecialchars($mRolNombre); ?></span></td>
+                                                    <td>
+                                                        <span class="ac-badge <?php echo $mfaActivo ? 'ac-badge-success' : 'ac-badge-warning'; ?>">
+                                                            <?php echo $mfaActivo ? 'Activo' : 'Pend.'; ?>
+                                                        </span>
+                                                    </td>
+                                                </tr>
+                                            <?php endforeach; ?>
+                                        <?php else: ?>
+                                            <tr><td colspan="4" class="text-center py-3 small text-muted">No hay correos institucionales registrados aún.</td></tr>
+                                        <?php endif; ?>
                                     </tbody>
                                 </table>
                             </div>
@@ -401,17 +477,34 @@
 
                     <div class="col-12 col-lg-6">
                         <div class="ac-bento-card p-4 h-100">
-                            <h5 class="fw-bold mb-1"><i class="bi bi-journal-check text-primary me-2"></i>Bitácora de Auditoría de la Empresa</h5>
-                            <p class="small mb-3" style="color: var(--ac-text-muted);">Registro de accesos MFA, cambios de umbrales y eventos de racks.</p>
-                            <div class="d-flex flex-column gap-2" style="max-height: 240px; overflow-y: auto;">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <h5 class="fw-bold mb-0"><i class="bi bi-journal-check text-primary me-2"></i>Bitácora de Auditoría</h5>
+                                <span class="ac-badge ac-badge-blue"><?php echo count($bitacoraEmpresa); ?> logs</span>
+                            </div>
+                            <p class="small mb-3" style="color: var(--ac-text-muted);">Accesos MFA, cambios de contraseña, umbrales y eventos IoT.</p>
+                            <div class="d-flex flex-column gap-2" style="max-height: 300px; overflow-y: auto;">
                                 <?php if (!empty($bitacoraEmpresa)): ?>
                                     <?php foreach ($bitacoraEmpresa as $b): ?>
-                                        <div class="p-2 px-3 rounded-3 d-flex justify-content-between align-items-center" style="background: var(--ac-bg-secondary); border: 1px solid var(--ac-border);">
-                                            <div>
-                                                <span class="ac-badge ac-badge-blue me-2"><?php echo htmlspecialchars($b['tipo_evento']); ?></span>
-                                                <span class="small"><?php echo htmlspecialchars($b['descripcion']); ?></span>
+                                        <?php
+                                            $tEv = strtoupper((string)($b['tipo_evento'] ?? ''));
+                                            $bBadge = 'ac-badge-blue';
+                                            if (str_contains($tEv, 'FAIL') || str_contains($tEv, 'LOCKOUT') || str_contains($tEv, 'ERROR')) {
+                                                $bBadge = 'ac-badge-danger';
+                                            } elseif (str_contains($tEv, 'MFA') || str_contains($tEv, 'PASSWORD') || str_contains($tEv, 'APROBAR')) {
+                                                $bBadge = 'ac-badge-success';
+                                            } elseif (str_contains($tEv, 'RACK') || str_contains($tEv, 'UMBRAL')) {
+                                                $bBadge = 'ac-badge-warning';
+                                            }
+                                        ?>
+                                        <div class="p-2 px-3 rounded-3" style="background: var(--ac-bg-secondary); border: 1px solid var(--ac-border);">
+                                            <div class="d-flex justify-content-between align-items-center">
+                                                <span class="ac-badge <?php echo $bBadge; ?>" style="font-size: 0.68rem;"><?php echo htmlspecialchars($b['tipo_evento']); ?></span>
+                                                <span class="small text-muted" style="font-size: 0.72rem;"><?php echo date('d M H:i', strtotime($b['fecha_evento'])); ?></span>
                                             </div>
-                                            <span class="small text-muted"><?php echo date('d M H:i', strtotime($b['fecha_evento'])); ?></span>
+                                            <div class="small fw-semibold mt-1"><?php echo htmlspecialchars($b['descripcion']); ?></div>
+                                            <div class="small text-muted mt-1" style="font-size: 0.74rem;">
+                                                <?php echo htmlspecialchars($b['correo_electronico'] ?? 'Sistema'); ?> • IP: <code><?php echo htmlspecialchars($b['ip_origen'] ?? '127.0.0.1'); ?></code>
+                                            </div>
                                         </div>
                                     <?php endforeach; ?>
                                 <?php else: ?>
@@ -518,6 +611,7 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <form action="<?php echo BASE_URL; ?>/index.php?page=user_crear_rack" method="POST">
+                    <input type="hidden" name="id_empresa" value="<?php echo (int)($idEmpresa ?? 1); ?>">
                     <div class="modal-body">
                         <div class="row g-2 mb-3">
                             <div class="col-4">
@@ -558,9 +652,35 @@
     </div>
     <?php endif; ?>
 
+    <?php
+        $redirectAfterPasswordChange = 'user';
+        include __DIR__ . '/../partials/password_first_access_modal.php';
+    ?>
+
     <script src="<?php echo BASE_URL; ?>/assets/dashboard/static/js/components/dark.js"></script>
     <script src="<?php echo BASE_URL; ?>/assets/dashboard/compiled/js/app.js"></script>
     <script>
+        function filterAlerts(mode) {
+            var btnActivas = document.getElementById('btnAlertsActivas');
+            var btnTodas = document.getElementById('btnAlertsTodas');
+            document.querySelectorAll('.alert-item-row').forEach(function(row) {
+                var resuelta = row.getAttribute('data-resuelta') === '1';
+                if (mode === 'activas' && resuelta) {
+                    row.classList.add('d-none');
+                } else {
+                    row.classList.remove('d-none');
+                }
+            });
+            if (btnActivas && btnTodas) {
+                if (mode === 'activas') {
+                    btnActivas.className = 'btn btn-sm btn-primary rounded-pill px-2 py-1 active';
+                    btnTodas.className = 'btn btn-sm btn-link text-decoration-none rounded-pill px-2 py-1';
+                } else {
+                    btnTodas.className = 'btn btn-sm btn-primary rounded-pill px-2 py-1 active';
+                    btnActivas.className = 'btn btn-sm btn-link text-decoration-none rounded-pill px-2 py-1';
+                }
+            }
+        }
         <?php
             $labelsChart = [];
             $valuesChart = [];

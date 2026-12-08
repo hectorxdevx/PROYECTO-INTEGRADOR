@@ -29,10 +29,15 @@
                 </div>
                 <div class="sidebar-menu">
                     <ul class="menu">
+                        <?php
+                            $rolPerfil = (int)($_SESSION['rol'] ?? ($usuario['id_rol'] ?? 1));
+                            $homePerfil = $rolPerfil === 2 ? 'admin' : ($rolPerfil === 3 ? 'representante' : 'user');
+                            $homeLabel = $rolPerfil === 2 ? 'Consola Global' : ($rolPerfil === 3 ? 'Portal Representante' : 'Racks y Telemetría');
+                        ?>
                         <li class="sidebar-title">Menú Institucional</li>
                         <li class="sidebar-item">
-                            <a href="<?php echo BASE_URL; ?>/index.php?page=user" class='sidebar-link'>
-                                <i class="bi bi-grid-1x2-fill"></i><span>Racks y Telemetría</span>
+                            <a href="<?php echo BASE_URL; ?>/index.php?page=<?php echo $homePerfil; ?>" class='sidebar-link'>
+                                <i class="bi bi-grid-1x2-fill"></i><span><?php echo htmlspecialchars($homeLabel); ?></span>
                             </a>
                         </li>
                         <li class="sidebar-item active">
@@ -67,7 +72,19 @@
             <div class="page-content">
                 <?php if (isset($_GET['msg'])): ?>
                     <div class="alert alert-success rounded-4 small py-2 px-3 mb-4">
-                        <i class="bi bi-check-circle-fill me-1"></i> Tus datos han sido actualizados en la base de datos.
+                        <i class="bi bi-check-circle-fill me-1"></i>
+                        <?php echo $_GET['msg'] === 'password_actualizada'
+                            ? 'Tu contraseña ha sido actualizada correctamente y el aviso inicial se desactivó.'
+                            : 'Tus datos han sido actualizados en la base de datos.'; ?>
+                    </div>
+                <?php endif; ?>
+
+                <?php if (isset($_GET['error'])): ?>
+                    <div class="alert alert-danger rounded-4 small py-2 px-3 mb-4">
+                        <i class="bi bi-exclamation-triangle-fill me-1"></i>
+                        <?php echo $_GET['error'] === 'password_no_coincide'
+                            ? 'Las contraseñas no coinciden.'
+                            : 'La contraseña debe tener al menos 8 caracteres.'; ?>
                     </div>
                 <?php endif; ?>
 
@@ -145,11 +162,20 @@
                                 </div>
 
                                 <h6 class="fw-bold mb-3 pt-2 border-top" style="border-color: var(--ac-border) !important;">Cambiar Contraseña</h6>
-                                <div class="mb-4">
-                                    <label class="ac-label">Nueva Contraseña (dejar en blanco para conservar la actual)</label>
-                                    <div class="ac-input-wrapper">
-                                        <i class="bi bi-lock"></i>
-                                        <input type="password" name="password" class="ac-input" placeholder="Mínimo 8 caracteres">
+                                <div class="row g-3 mb-4">
+                                    <div class="col-md-6">
+                                        <label class="ac-label">Nueva Contraseña (opcional)</label>
+                                        <div class="ac-input-wrapper">
+                                            <i class="bi bi-lock"></i>
+                                            <input type="password" name="password" class="ac-input" minlength="8" placeholder="Mínimo 8 caracteres">
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="ac-label">Confirmar Contraseña</label>
+                                        <div class="ac-input-wrapper">
+                                            <i class="bi bi-shield-lock"></i>
+                                            <input type="password" name="confirm_password" class="ac-input" minlength="8" placeholder="Repite la contraseña">
+                                        </div>
                                     </div>
                                 </div>
 

@@ -53,8 +53,10 @@
                 class="ac-input ac-otp-input"
                 placeholder="000000"
                 maxlength="6"
+                minlength="6"
                 pattern="\d{6}"
                 inputmode="numeric"
+                autocomplete="one-time-code"
                 required
                 autofocus
               />
@@ -62,25 +64,43 @@
           </div>
 
           <div class="p-2 px-3 rounded-3 small d-flex align-items-center justify-content-between mb-4" style="background: var(--ac-primary-light); color: var(--ac-primary);">
-            <span><i class="bi bi-phone-vibrate me-1"></i> Código actual:</span>
-            <button type="button" class="btn btn-sm btn-primary rounded-pill py-0 px-3 fw-bold" onclick="document.getElementById('verifyOtpInput').value='<?php echo htmlspecialchars($codigoActualDemo); ?>'">
-              Usar <?php echo htmlspecialchars($codigoActualDemo); ?>
-            </button>
+            <span><i class="bi bi-shield-lock me-1"></i> Abre Google Authenticator</span>
+            <strong id="totpVerifyCountdown" style="font-family: 'Fira Code', monospace;">--s</strong>
           </div>
 
           <button type="submit" class="ac-btn-primary w-100">
-            <span>Entrar</span> <i class="bi bi-arrow-right"></i>
+            <span>Verificar e Ingresar</span> <i class="bi bi-arrow-right"></i>
           </button>
         </form>
 
-        <div class="mt-4 pt-2 border-top" style="border-color: var(--ac-border) !important;">
-          <a href="<?php echo BASE_URL; ?>/index.php?page=mfa_setup" class="small text-decoration-none fw-semibold" style="color: var(--ac-primary);">
-            <i class="bi bi-qr-code me-1"></i> Ver código QR
+        <div class="mt-4 pt-2 border-top text-center" style="border-color: var(--ac-border) !important;">
+          <p class="small mb-2" style="color: var(--ac-text-muted); font-size: 0.78rem;">
+            <i class="bi bi-lock-fill me-1"></i>Máximo 5 intentos cada 10 min.
+          </p>
+          <a href="<?php echo BASE_URL; ?>/index.php?page=logout" class="small text-decoration-none fw-semibold" style="color: var(--ac-text-muted);">
+            <i class="bi bi-arrow-left me-1"></i> Cerrar sesión y cambiar de cuenta
           </a>
         </div>
       </div>
     </main>
 
     <div></div>
+    <script>
+      (function () {
+        var el = document.getElementById('totpVerifyCountdown');
+        var input = document.getElementById('verifyOtpInput');
+        function tick() {
+          var rem = 30 - (Math.floor(Date.now() / 1000) % 30);
+          if (el) el.textContent = 'Renueva en ' + rem + 's';
+        }
+        tick();
+        setInterval(tick, 1000);
+        if (input) {
+          input.addEventListener('input', function () {
+            this.value = this.value.replace(/\D/g, '').slice(0, 6);
+          });
+        }
+      })();
+    </script>
   </body>
 </html>

@@ -1,5 +1,13 @@
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../services/api_service.dart';
+import '../widgets/mfa_verify_dialog.dart';
+import '../widgets/server_config_dialog.dart';
+
+/// Bandera de desarrollo: muestra el panel desplegable de cuentas de prueba solo en modo debug.
+/// En compilaciones finales de producción (`--release`), `kDebugMode` es `false` y se oculta automáticamente.
+const bool _kEnableDemoAccounts = kDebugMode;
 
 /// PANTALLA 3: Réplica fiel de "SysMonitor - Iniciar Sesión (Minimalist Blue)" (Google Stitch Imagen 3)
 /// Conecta con la API REST e incluye verificación obligatoria de Google Authenticator (6 dígitos).
@@ -19,22 +27,65 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _obscurePass = true;
   bool _rememberDevice = true;
   bool _loading = false;
+  bool _showDemoAccounts = ApiService.kDemoSinMfa;
+
+  static const List<Map<String, String>> _demoAccounts = [
+    {
+      'rol': 'SuperAdmin',
+      'nivel': 'Control total (5 pestañas)',
+      'correo': 'admin@sysmonitor.com',
+      'pass': 'Admin123!',
+    },
+    {
+      'rol': 'Jefe de TI',
+      'nivel': 'Racks, umbrales y alertas',
+      'correo': 'alex.vargas@infraops.sysmonitor.com',
+      'pass': 'InfraOps2026!',
+    },
+    {
+      'rol': 'Operador',
+      'nivel': 'Monitoreo y alertas en vivo',
+      'correo': 'elena.torres@infraops.sysmonitor.com',
+      'pass': 'InfraOps2026!',
+    },
+    {
+      'rol': 'Representante',
+      'nivel': 'Empresa, Plan B2B y SMTP',
+      'correo': 'carlos.mendoza@gmail.com',
+      'pass': 'Rep12345!',
+    },
+  ];
+
+  void _fillDemoAccount(Map<String, String> acc) {
+    HapticFeedback.lightImpact();
+    setState(() {
+      _emailCtrl.text = acc['correo']!;
+      _passCtrl.text = acc['pass']!;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Credenciales de ${acc['rol']} cargadas. Pulsa Ingresar.'),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
 
   Future<void> _iniciarSesionConMfa() async {
     setState(() => _loading = true);
+    final correo = _emailCtrl.text.trim();
     final res = await ApiService.loginInstitucional(
-      _emailCtrl.text.trim(),
+      correo,
       _passCtrl.text.trim(),
     );
+    if (!mounted) return;
     setState(() => _loading = false);
 
-    if (!mounted) return;
-
     if (res['ok'] == true) {
-      final hintCode =
-          res['codigo_totp_actual_para_pruebas_postman']?.toString() ??
-              '482910';
-      _mostrarModalGoogleAuthenticator(hintCode);
+      if (ApiService.kDemoSinMfa) {
+        Navigator.pushNamedAndRemoveUntil(context, '/dashboard', (_) => false);
+      } else {
+        await _abrirDialogoMfa(res, correo);
+      }
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -45,100 +96,141 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  void _mostrarModalGoogleAuthenticator(String codigoDemo) {
-    final otpCtrl = TextEditingController(text: codigoDemo);
-    final primaryBlue = const Color(0xFF0038A8);
-
-    showDialog(
+  Future<void> _abrirDialogoMfa(Map<String, dynamic> res, String correo) async {
+    await MfaVerifyDialog.show(
       context: context,
-      barrierDismissible: false,
+      correo: correo,
+      mfaSetupRequired: res['mfa_setup_required'] == true,
+      qrUrl: res['mfa_setup_qr_url']?.toString(),
+      mfaSecret: res['mfa_secret']?.toString(),
+      onVerified: () {
+        if (!mounted) return;
+        Navigator.pushNamedAndRemoveUntil(context, '/dashboard', (_) => false);
+      },
+    );
+  }
+
+  Future<void> _iniciarOAuth(String provider) async {
+    final emailCtrl = TextEditingController();
+    final nombreCtrl = TextEditingController(text: 'Carlos');
+    final apellidosCtrl = TextEditingController(text: 'Mendoza');
+    final primaryBlue = const Color(0xFF0038A8);
+    final label = provider == 'microsoft' ? 'Microsoft' : 'Google';
+
+    final confirmed = await showDialog<bool>(
+      context: context,
       builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        title: Row(
-          children: [
-            Icon(Icons.qr_code_scanner_rounded, color: primaryBlue),
-            const SizedBox(width: 10),
-            const Expanded(
-              child: Text(
-                'Google Authenticator (MFA)',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-              ),
-            ),
-          ],
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        title: Text(
+          'Continuar con $label OAuth 2.0',
+          style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
         ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Seguridad Extrema: Ingresa el código temporal de 6 dígitos generado por tu app Google Authenticator:',
-              style: TextStyle(fontSize: 13),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: otpCtrl,
-              keyboardType: TextInputType.number,
-              maxLength: 6,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 8,
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                ApiService.kDemoSinMfa
+                    ? 'Ingresa el correo de tu cuenta $label para autenticarte como Representante en modo prueba.'
+                    : 'Ingresa el correo de tu cuenta $label para autenticarte como Representante. Luego deberás validar tu código de Google Authenticator.',
+                style: const TextStyle(fontSize: 12.5),
               ),
-              decoration: InputDecoration(
-                counterText: '',
-                filled: true,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
+              const SizedBox(height: 12),
+              TextField(
+                controller: emailCtrl,
+                keyboardType: TextInputType.emailAddress,
+                decoration: InputDecoration(
+                  labelText: 'Correo $label',
+                  hintText: 'representante@empresa.com',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Código TOTP sincronizado actual: $codigoDemo',
-              style: TextStyle(
-                  fontSize: 12,
-                  color: primaryBlue,
-                  fontWeight: FontWeight.w600),
-            ),
-          ],
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: nombreCtrl,
+                      decoration: InputDecoration(
+                        labelText: 'Nombre',
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: apellidosCtrl,
+                      decoration: InputDecoration(
+                        labelText: 'Apellidos',
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx),
+            onPressed: () => Navigator.pop(ctx, false),
             child: const Text('Cancelar'),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: primaryBlue,
               foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12)),
             ),
-            onPressed: () async {
-              final verify = await ApiService.verificarMfa(
-                _emailCtrl.text.trim(),
-                otpCtrl.text.trim(),
-              );
-              if (!mounted) return;
-              Navigator.pop(ctx);
-              if (verify['ok'] == true) {
-                Navigator.pushReplacementNamed(context, '/dashboard');
-              } else {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                        verify['error']?.toString() ?? 'Código MFA incorrecto'),
-                    backgroundColor: Colors.redAccent,
-                  ),
-                );
-              }
-            },
-            child: const Text('Verificar y Entrar'),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Continuar'),
           ),
         ],
       ),
     );
+
+    if (confirmed != true || !mounted) return;
+    final correo = emailCtrl.text.trim();
+    if (correo.isEmpty || !correo.contains('@')) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Ingresa un correo electrónico válido.'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
+
+    setState(() => _loading = true);
+    final res = await ApiService.loginOAuth(
+      provider: provider,
+      correo: correo,
+      nombre: nombreCtrl.text.trim(),
+      apellidos: apellidosCtrl.text.trim(),
+    );
+    if (!mounted) return;
+    setState(() => _loading = false);
+
+    if (res['ok'] == true) {
+      if (ApiService.kDemoSinMfa) {
+        Navigator.pushNamedAndRemoveUntil(context, '/dashboard', (_) => false);
+      } else {
+        await _abrirDialogoMfa(res, correo);
+      }
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(res['error']?.toString() ?? 'Error al iniciar OAuth.'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+    }
   }
 
   @override
@@ -164,26 +256,51 @@ class _LoginScreenState extends State<LoginScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Row(
-                    children: [
-                      IconButton(
-                        onPressed: () => Navigator.pop(context),
-                        icon: Icon(Icons.arrow_back_rounded, color: textColor),
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        'INICIAR SESION',
-                        style: TextStyle(
-                          color: textColor,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.4,
+                  Expanded(
+                    child: Row(
+                      children: [
+                        IconButton(
+                          onPressed: () {
+                            if (Navigator.canPop(context)) {
+                              Navigator.pop(context);
+                            } else {
+                              Navigator.pushReplacementNamed(context, '/');
+                            }
+                          },
+                          icon: Icon(Icons.arrow_back_rounded, color: textColor),
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            'INICIAR SESION',
+                            style: TextStyle(
+                              color: textColor,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.4,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                   Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
+                      IconButton(
+                        onPressed: () async {
+                          final changed =
+                              await ServerConfigDialog.show(context);
+                          if (changed && mounted) setState(() {});
+                        },
+                        icon: Icon(
+                          Icons.wifi_tethering_rounded,
+                          color: primaryBlue,
+                          size: 21,
+                        ),
+                        tooltip: 'Configurar IP del Servidor',
+                      ),
                       IconButton(
                         onPressed: widget.onToggleTheme,
                         icon: Icon(
@@ -299,14 +416,50 @@ class _LoginScreenState extends State<LoginScreen> {
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                        Text(
-                          '¿Olvidaste tu contraseña?',
-                          style: TextStyle(
-                            color: primaryBlue,
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
+                        if (_kEnableDemoAccounts)
+                          GestureDetector(
+                            onTap: () {
+                              HapticFeedback.lightImpact();
+                              setState(
+                                () => _showDemoAccounts = !_showDemoAccounts,
+                              );
+                            },
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.key_rounded,
+                                  size: 14,
+                                  color: primaryBlue,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  'Cuentas de prueba',
+                                  style: TextStyle(
+                                    color: primaryBlue,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                Icon(
+                                  _showDemoAccounts
+                                      ? Icons.keyboard_arrow_up_rounded
+                                      : Icons.keyboard_arrow_down_rounded,
+                                  size: 16,
+                                  color: primaryBlue,
+                                ),
+                              ],
+                            ),
+                          )
+                        else
+                          Text(
+                            '¿Olvidaste tu contraseña?',
+                            style: TextStyle(
+                              color: primaryBlue,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
-                        ),
                       ],
                     ),
                     const SizedBox(height: 8),
@@ -396,6 +549,129 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                       ),
                     ),
+
+                    // Panel desplegable de Cuentas de Prueba (solo modo desarrollo/debug)
+                    if (_kEnableDemoAccounts && _showDemoAccounts) ...[
+                      const SizedBox(height: 16),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: inputBg,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: primaryBlue.withValues(alpha: 0.25),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  'ACCESOS DE PRUEBA (4 ROLES)',
+                                  style: TextStyle(
+                                    color: primaryBlue,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.6,
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 7, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: Colors.orange.withValues(alpha: 0.16),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    ApiService.kDemoSinMfa
+                                        ? 'MODO SIN MFA'
+                                        : 'SOLO DEBUG',
+                                    style: const TextStyle(
+                                      color: Colors.orange,
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            ..._demoAccounts.map((acc) {
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: Material(
+                                  color: cardColor,
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(12),
+                                    onTap: () => _fillDemoAccount(acc),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 11, vertical: 9),
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Row(
+                                                  children: [
+                                                    Text(
+                                                      acc['rol']!,
+                                                      style: TextStyle(
+                                                        color: textColor,
+                                                        fontSize: 12.5,
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                      ),
+                                                    ),
+                                                    const SizedBox(width: 6),
+                                                    Expanded(
+                                                      child: Text(
+                                                        '• ${acc['nivel']}',
+                                                        style: TextStyle(
+                                                          color: mutedColor,
+                                                          fontSize: 10.5,
+                                                        ),
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                                const SizedBox(height: 2),
+                                                Text(
+                                                  '${acc['correo']}  |  ${acc['pass']}',
+                                                  style: TextStyle(
+                                                    color: primaryBlue,
+                                                    fontSize: 10.8,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                          Icon(
+                                            Icons.touch_app_rounded,
+                                            size: 16,
+                                            color: primaryBlue,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }),
+                          ],
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -426,13 +702,13 @@ class _LoginScreenState extends State<LoginScreen> {
 
               const SizedBox(height: 18),
 
-              // Botones Google y Microsoft (Imagen 3 de Stitch)
+              // Botones Google y Microsoft (OAuth 2.0 + MFA real)
               Row(
                 children: [
                   Expanded(
                     child: OutlinedButton.icon(
-                      onPressed: () =>
-                          _mostrarModalGoogleAuthenticator('482910'),
+                      onPressed:
+                          _loading ? null : () => _iniciarOAuth('google'),
                       icon: const Icon(Icons.cloud_outlined,
                           color: Color(0xFF1D58E8), size: 20),
                       label: Text(
@@ -453,8 +729,8 @@ class _LoginScreenState extends State<LoginScreen> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: OutlinedButton.icon(
-                      onPressed: () =>
-                          _mostrarModalGoogleAuthenticator('482910'),
+                      onPressed:
+                          _loading ? null : () => _iniciarOAuth('microsoft'),
                       icon: Icon(Icons.business_rounded,
                           color: primaryBlue, size: 20),
                       label: Text(
@@ -500,6 +776,25 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       ),
                     ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Center(
+                child: GestureDetector(
+                  onTap: () async {
+                    final changed = await ServerConfigDialog.show(context);
+                    if (changed && mounted) setState(() {});
+                  },
+                  child: Text(
+                    ApiService.kDemoSinMfa
+                        ? 'Modo Prueba Standalone (Sin MFA • Offline)'
+                        : 'Servidor API: ${ApiService.serverHost}  •  Cambiar IP',
+                    style: TextStyle(
+                      color: primaryBlue,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ),

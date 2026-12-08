@@ -132,13 +132,13 @@ class WelcomeScreen extends StatelessWidget {
 
                   const SizedBox(height: 42),
 
-                  // Botón píldora azul "Comencemos ->"
+                  // Botón píldora azul "Comencemos ->" (redirige a crear cuenta nueva)
                   SizedBox(
                     width: double.infinity,
                     height: 56,
                     child: ElevatedButton(
                       onPressed: () =>
-                          Navigator.pushNamed(context, '/login'),
+                          Navigator.pushNamed(context, '/register'),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: primaryBlue,
                         foregroundColor: Colors.white,
@@ -165,7 +165,38 @@ class WelcomeScreen extends StatelessWidget {
                     ),
                   ),
 
-                  const SizedBox(height: 22),
+                  const SizedBox(height: 16),
+
+                  // Acceso directo a Iniciar sesión en color azul
+                  GestureDetector(
+                    onTap: () => Navigator.pushNamed(context, '/login'),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12.0, vertical: 6.0),
+                      child: RichText(
+                        textAlign: TextAlign.center,
+                        text: TextSpan(
+                          style: TextStyle(
+                            color: subtitleColor,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500,
+                          ),
+                          children: [
+                            const TextSpan(text: '¿Ya tienes cuenta? '),
+                            TextSpan(
+                              text: 'Iniciar sesión',
+                              style: TextStyle(
+                                color: primaryBlue,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  const SizedBox(height: 18),
 
                   // Sello de conexión cifrada
                   Row(

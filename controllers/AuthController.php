@@ -24,13 +24,11 @@ class AuthController {
             $usuario = $usuarioModel->obtenerPorCorreo($correo);
 
             if (!$usuario || !password_verify($contrasena, $usuario['contrasena'])) {
-                header("Location: index.php?page=login&error=" . urlencode("Credenciales institucionales inválidas."));
-                exit();
-            }
-
-            // Si es un Representante registrado exclusivamente vía OAuth intentando entrar por formulario
-            if ((int)$usuario['id_rol'] === 3 && ($usuario['oauth_provider'] ?? 'institucional') !== 'institucional') {
-                header("Location: index.php?page=login&error=" . urlencode("Las cuentas vinculadas con Google o Microsoft deben iniciar sesión mediante OAuth."));
+                if ($usuario && (int)$usuario['id_rol'] === 3 && ($usuario['oauth_provider'] ?? 'institucional') !== 'institucional') {
+                    header("Location: index.php?page=login&error=" . urlencode("Cuenta vinculada con " . ucfirst($usuario['oauth_provider']) . ". Inicia sesión mediante OAuth o usa su contraseña asignada."));
+                } else {
+                    header("Location: index.php?page=login&error=" . urlencode("Credenciales institucionales inválidas."));
+                }
                 exit();
             }
 
@@ -231,6 +229,7 @@ class AuthController {
             'foto_perfil' => $usuario['foto_perfil'] ?? 'default.png',
             'mfa_secret' => $usuario['mfa_secret'],
             'mfa_enabled' => (int)$usuario['mfa_enabled'],
+            'cambio_password_requerido' => (int)($usuario['cambio_password_requerido'] ?? 0),
             'oauth_provider' => $usuario['oauth_provider'] ?? 'institucional'
         ];
 
@@ -244,6 +243,7 @@ class AuthController {
 
     /**
      * Muestra la pantalla de vinculación inicial con Google Authenticator (Código QR + clave secreta).
+     * Solo accesible cuando el usuario aún no ha completado su vinculación MFA (mfa_enabled == 0).
      */
     public function mfaSetup() {
         if (!isset($_SESSION['pre_mfa_user'])) {
@@ -251,13 +251,17 @@ class AuthController {
             exit();
         }
         $preUser = $_SESSION['pre_mfa_user'];
+        if ((int)($preUser['mfa_enabled'] ?? 0) === 1) {
+            header("Location: index.php?page=mfa_verify");
+            exit();
+        }
         $qrUrl = TOTP::obtenerQrImageUrl($preUser['correo_electronico'], $preUser['mfa_secret'], MFA_ISSUER);
-        $codigoActualDemo = TOTP::obtenerCodigo($preUser['mfa_secret']);
         require_once 'views/auth/mfa_setup.php';
     }
 
     /**
-     * Muestra y procesa la verificación del código de 6 dígitos de Google Authenticator.
+     * Muestra y procesa la verificación del código de 6 dígitos de Google Authenticator (RFC 6238).
+     * Incluye límite anti fuerza bruta (máximo 5 fallos cada 10 minutos).
      */
     public function mfaVerify() {
         if (!isset($_SESSION['pre_mfa_user'])) {
@@ -266,22 +270,47 @@ class AuthController {
         }
 
         $preUser = $_SESSION['pre_mfa_user'];
-        $codigoActualDemo = TOTP::obtenerCodigo($preUser['mfa_secret']);
+        $usuarioModel = new Usuario();
+        $maxIntentos = 5;
+        $ventanaMinutos = 10;
 
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-            $codigo = trim($_POST['codigo_mfa'] ?? '');
+            $idPreUsuario = (int)$preUser['id_usuario'];
+            $fallosRecientes = $usuarioModel->contarFallosMfaRecientes($idPreUsuario, $ventanaMinutos);
+
+            if ($fallosRecientes >= $maxIntentos) {
+                $usuarioModel->registrarBitacora(
+                    $preUser['id_empresa'],
+                    $idPreUsuario,
+                    'MFA_LOCKOUT',
+                    "Bloqueo temporal de MFA tras {$fallosRecientes} intentos fallidos en {$ventanaMinutos} min"
+                );
+                $errorMfa = "Demasiados intentos fallidos. Por seguridad, tu verificación MFA está bloqueada durante {$ventanaMinutos} minutos.";
+                if (isset($_POST['from_setup']) && (int)($preUser['mfa_enabled'] ?? 0) === 0) {
+                    $qrUrl = TOTP::obtenerQrImageUrl($preUser['correo_electronico'], $preUser['mfa_secret'], MFA_ISSUER);
+                    require_once 'views/auth/mfa_setup.php';
+                    return;
+                }
+                require_once 'views/auth/mfa_verify.php';
+                return;
+            }
+
+            $codigo = preg_replace('/\s+/', '', trim($_POST['codigo_mfa'] ?? ''));
             if (TOTP::verificarCodigo($preUser['mfa_secret'], $codigo)) {
-                $usuarioModel = new Usuario();
-                $usuarioModel->activarMfa((int)$preUser['id_usuario']);
+                $usuarioModel->activarMfa($idPreUsuario);
+                if (session_status() === PHP_SESSION_ACTIVE) {
+                    session_regenerate_id(true);
+                }
 
                 // Promover sesión completa autenticada con MFA
-                $_SESSION['usuario_id'] = (int)$preUser['id_usuario'];
+                $_SESSION['usuario_id'] = $idPreUsuario;
                 $_SESSION['id_empresa'] = $preUser['id_empresa'];
                 $_SESSION['nombre_usuario'] = $preUser['nombre_usuario'];
                 $_SESSION['apellidos'] = $preUser['apellidos'];
                 $_SESSION['correo_electronico'] = $preUser['correo_electronico'];
                 $_SESSION['rol'] = (int)$preUser['id_rol'];
                 $_SESSION['foto_perfil'] = $preUser['foto_perfil'];
+                $_SESSION['cambio_password_requerido'] = (int)($preUser['cambio_password_requerido'] ?? 0);
                 $_SESSION['mfa_verified'] = true;
                 unset($_SESSION['pre_mfa_user']);
 
@@ -303,8 +332,17 @@ class AuthController {
                 }
                 exit();
             } else {
-                $errorMfa = "El código de 6 dígitos de Google Authenticator es incorrecto o ha expirado.";
-                if (isset($_POST['from_setup'])) {
+                $usuarioModel->registrarBitacora(
+                    $preUser['id_empresa'],
+                    $idPreUsuario,
+                    'MFA_FAIL',
+                    "Intento fallido de código Google Authenticator (TOTP)"
+                );
+                $restantes = max(0, $maxIntentos - ($fallosRecientes + 1));
+                $errorMfa = $restantes > 0
+                    ? "Código TOTP incorrecto o expirado. Te quedan {$restantes} intento(s) antes del bloqueo temporal."
+                    : "Código incorrecto. Se alcanzó el límite de intentos; espera {$ventanaMinutos} minutos.";
+                if (isset($_POST['from_setup']) && (int)($preUser['mfa_enabled'] ?? 0) === 0) {
                     $qrUrl = TOTP::obtenerQrImageUrl($preUser['correo_electronico'], $preUser['mfa_secret'], MFA_ISSUER);
                     require_once 'views/auth/mfa_setup.php';
                     return;

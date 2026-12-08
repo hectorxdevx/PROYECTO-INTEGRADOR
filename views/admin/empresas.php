@@ -50,6 +50,11 @@
                                 <i class="bi bi-hdd-rack-fill"></i><span>Vista Racks IoT</span>
                             </a>
                         </li>
+                        <li class="sidebar-item">
+                            <a href="<?php echo BASE_URL; ?>/index.php?page=perfil" class='sidebar-link'>
+                                <i class="bi bi-person-badge-fill"></i><span>Mi Perfil & MFA</span>
+                            </a>
+                        </li>
                         <li class="sidebar-title">Sesión Segura</li>
                         <li class="sidebar-item">
                             <a href="<?php echo BASE_URL; ?>/index.php?page=logout" class='sidebar-link text-danger'>
@@ -196,15 +201,20 @@
                                         <?php endif; ?>
                                     </td>
                                     <td>
-                                        <?php if ($emp['estado'] !== 'aprobada'): ?>
-                                            <a href="<?php echo BASE_URL; ?>/index.php?page=admin_aprobar_empresa&id=<?php echo (int)$emp['id_empresa']; ?>&estado=aprobada" class="btn btn-sm btn-success rounded-pill px-3">
-                                                <i class="bi bi-check-lg"></i> Aprobar
-                                            </a>
-                                        <?php else: ?>
-                                            <a href="<?php echo BASE_URL; ?>/index.php?page=admin_aprobar_empresa&id=<?php echo (int)$emp['id_empresa']; ?>&estado=suspendida" class="btn btn-sm btn-outline-danger rounded-pill px-3">
-                                                Suspender
-                                            </a>
-                                        <?php endif; ?>
+                                        <div class="d-flex flex-wrap gap-1">
+                                            <button type="button" class="btn btn-sm btn-primary rounded-pill px-3" onclick="openCompanyDetailModal(<?php echo (int)$emp['id_empresa']; ?>)">
+                                                <i class="bi bi-hdd-rack me-1"></i> Ver Racks
+                                            </button>
+                                            <?php if ($emp['estado'] !== 'aprobada'): ?>
+                                                <a href="<?php echo BASE_URL; ?>/index.php?page=admin_aprobar_empresa&id=<?php echo (int)$emp['id_empresa']; ?>&estado=aprobada" class="btn btn-sm btn-success rounded-pill px-3">
+                                                    <i class="bi bi-check-lg"></i> Aprobar
+                                                </a>
+                                            <?php else: ?>
+                                                <a href="<?php echo BASE_URL; ?>/index.php?page=admin_aprobar_empresa&id=<?php echo (int)$emp['id_empresa']; ?>&estado=suspendida" class="btn btn-sm btn-outline-danger rounded-pill px-3">
+                                                    Suspender
+                                                </a>
+                                            <?php endif; ?>
+                                        </div>
                                     </td>
                                 </tr>
                                 <?php endforeach; ?>
@@ -476,6 +486,11 @@
 
     <script src="<?php echo BASE_URL; ?>/assets/dashboard/static/js/components/dark.js"></script>
     <script src="<?php echo BASE_URL; ?>/assets/dashboard/compiled/js/app.js"></script>
+    <?php
+        include __DIR__ . '/../partials/admin_company_detail_modal.php';
+        $redirectAfterPasswordChange = 'admin_empresas';
+        include __DIR__ . '/../partials/password_first_access_modal.php';
+    ?>
     <script>
         document.querySelectorAll('.btn-admin-preview-correo').forEach(btn => {
             btn.addEventListener('click', () => {

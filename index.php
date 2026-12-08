@@ -101,6 +101,10 @@ switch ($page) {
         require_once 'controllers/AdminController.php';
         (new AdminController())->eliminarUsuario();
         break;
+    case 'admin_users_reset_mfa':
+        require_once 'controllers/AdminController.php';
+        (new AdminController())->reiniciarMfaUsuario();
+        break;
 
     // --- PANEL MONITOREO INSTITUCIONAL (JEFE DE TI Y OPERADOR) ---
     case 'user':

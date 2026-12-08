@@ -67,6 +67,13 @@
                             </a>
                         </li>
 
+                        <li class="sidebar-item">
+                            <a href="<?php echo BASE_URL; ?>/index.php?page=perfil" class='sidebar-link'>
+                                <i class="bi bi-person-badge-fill"></i>
+                                <span>Mi Perfil & MFA</span>
+                            </a>
+                        </li>
+
                         <li class="sidebar-title">Sesión Segura</li>
                         <li class="sidebar-item">
                             <a href="<?php echo BASE_URL; ?>/index.php?page=logout" class='sidebar-link text-danger'>
@@ -103,6 +110,21 @@
             </div>
 
             <div class="page-content">
+                <?php if (isset($_GET['msg'])): ?>
+                    <?php
+                        $adMsgMap = [
+                            'password_actualizada' => 'Contraseña actualizada correctamente. Ya no volverá a aparecer el aviso.',
+                            'correo_generado' => 'Correo institucional aprobado y notificado por SMTP.',
+                        ];
+                        $adMsg = $adMsgMap[$_GET['msg']] ?? 'Operación realizada correctamente.';
+                    ?>
+                    <div class="alert alert-success alert-dismissible fade show rounded-4 py-2 px-3 small mb-3 d-flex align-items-center gap-2">
+                        <i class="bi bi-check-circle-fill fs-5"></i>
+                        <span><?php echo htmlspecialchars($adMsg); ?></span>
+                        <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert" aria-label="Cerrar"></button>
+                    </div>
+                <?php endif; ?>
+
                 <!-- Tarjetas Bento de Métricas Reales -->
                 <div class="row g-3 mb-4">
                     <div class="col-6 col-lg-3">
@@ -223,6 +245,47 @@
                             </div>
                         </div>
 
+                        <!-- Empresas Registradas (Click para inspeccionar Racks IoT, Correos y Logs) -->
+                        <div class="ac-bento-card p-4 mb-4">
+                            <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+                                <div>
+                                    <h5 class="fw-bold mb-0"><i class="bi bi-buildings text-primary me-2"></i>Empresas Registradas (Toca para ver Racks)</h5>
+                                    <p class="small mb-0" style="color: var(--ac-text-muted);">Inspecciona en vivo los Racks IoT, correos institucionales y logs de cada institución.</p>
+                                </div>
+                                <a href="<?php echo BASE_URL; ?>/index.php?page=admin_empresas" class="btn btn-sm btn-outline-primary rounded-pill">
+                                    Gestionar todas
+                                </a>
+                            </div>
+
+                            <div class="row g-2">
+                                <?php if (!empty($empresas)): ?>
+                                    <?php foreach ($empresas as $emp): ?>
+                                        <div class="col-md-6">
+                                            <div class="p-3 rounded-4 h-100 d-flex justify-content-between align-items-center gap-2"
+                                                 style="background: var(--ac-bg-secondary); border: 1px solid var(--ac-border); cursor: pointer;"
+                                                 onclick="openCompanyDetailModal(<?php echo (int)$emp['id_empresa']; ?>)">
+                                                <div>
+                                                    <div class="fw-bold small"><?php echo htmlspecialchars($emp['nombre_empresa']); ?></div>
+                                                    <div class="small text-primary fw-semibold" style="font-family: 'Fira Code', monospace; font-size: 0.75rem;">
+                                                        @<?php echo htmlspecialchars($emp['slug_dominio']); ?>
+                                                    </div>
+                                                    <div class="small text-muted mt-1" style="font-size: 0.74rem;">
+                                                        <?php echo (int)($emp['total_racks'] ?? 0); ?> Racks IoT • <?php echo (int)($emp['total_personal'] ?? 0); ?> Cuentas TI
+                                                    </div>
+                                                </div>
+                                                <div class="text-end">
+                                                    <span class="ac-badge ac-badge-blue d-block mb-1"><?php echo strtoupper(htmlspecialchars($emp['plan_suscripcion'] ?? 'corporate')); ?></span>
+                                                    <span class="small text-primary fw-semibold">Ver Racks <i class="bi bi-chevron-right"></i></span>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    <?php endforeach; ?>
+                                <?php else: ?>
+                                    <div class="col-12 small text-muted text-center py-3">Sin empresas registradas todavía.</div>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+
                         <!-- Gráfica de Telemetría Global -->
                         <div class="ac-bento-card p-4">
                             <div class="d-flex justify-content-between align-items-center mb-3">
@@ -233,7 +296,7 @@
                         </div>
                     </div>
 
-                    <!-- Columna Derecha: Buzón de Contacto y Bitácora Zero-Trust -->
+                    <!-- Columna Derecha: Buzón de Contacto, Bitácora y Correos Activos -->
                     <div class="col-12 col-lg-4">
                         <div class="ac-bento-card p-4 mb-4">
                             <div class="d-flex align-items-center justify-content-between mb-2">
@@ -250,21 +313,62 @@
                             </button>
                         </div>
 
-                        <div class="ac-bento-card p-4">
-                            <h6 class="fw-bold mb-3"><i class="bi bi-shield-lock text-primary me-2"></i>Bitácora de Seguridad Reciente</h6>
-                            <div class="d-flex flex-column gap-3">
+                        <div class="ac-bento-card p-4 mb-4">
+                            <div class="d-flex justify-content-between align-items-center mb-3">
+                                <h6 class="fw-bold mb-0"><i class="bi bi-shield-lock text-primary me-2"></i>Bitácora de Seguridad</h6>
+                                <span class="ac-badge ac-badge-blue"><?php echo count($bitacora ?? []); ?></span>
+                            </div>
+                            <div class="d-flex flex-column gap-2" style="max-height: 310px; overflow-y: auto;">
                                 <?php if (!empty($bitacora)): ?>
-                                    <?php foreach (array_slice($bitacora, 0, 5) as $ev): ?>
+                                    <?php foreach ($bitacora as $ev): ?>
+                                        <?php
+                                            $tEv = strtoupper((string)($ev['tipo_evento'] ?? ''));
+                                            $evCls = 'ac-badge-blue';
+                                            if (str_contains($tEv, 'FAIL') || str_contains($tEv, 'LOCKOUT') || str_contains($tEv, 'ERROR')) {
+                                                $evCls = 'ac-badge-danger';
+                                            } elseif (str_contains($tEv, 'MFA') || str_contains($tEv, 'PASSWORD') || str_contains($tEv, 'APROBAR') || str_contains($tEv, 'PROVISION')) {
+                                                $evCls = 'ac-badge-success';
+                                            } elseif (str_contains($tEv, 'RACK') || str_contains($tEv, 'UMBRAL')) {
+                                                $evCls = 'ac-badge-warning';
+                                            }
+                                        ?>
                                         <div class="p-2 px-3 rounded-3" style="background: var(--ac-bg-secondary); border: 1px solid var(--ac-border);">
                                             <div class="d-flex justify-content-between align-items-center">
-                                                <span class="ac-badge ac-badge-blue" style="font-size: 0.68rem;"><?php echo htmlspecialchars($ev['tipo_evento']); ?></span>
+                                                <span class="ac-badge <?php echo $evCls; ?>" style="font-size: 0.68rem;"><?php echo htmlspecialchars($ev['tipo_evento']); ?></span>
                                                 <span class="small" style="color: var(--ac-text-muted); font-size: 0.72rem;"><?php echo date('d M H:i', strtotime($ev['fecha_evento'])); ?></span>
                                             </div>
                                             <div class="small mt-1 fw-medium"><?php echo htmlspecialchars($ev['descripcion']); ?></div>
+                                            <div class="small text-muted mt-1" style="font-size: 0.72rem;">
+                                                <?php echo htmlspecialchars($ev['correo_electronico'] ?? 'Sistema'); ?> • IP: <code><?php echo htmlspecialchars($ev['ip_origen'] ?? '127.0.0.1'); ?></code>
+                                            </div>
                                         </div>
                                     <?php endforeach; ?>
                                 <?php else: ?>
                                     <p class="small text-muted mb-0">Sin eventos registrados.</p>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+
+                        <div class="ac-bento-card p-4">
+                            <div class="d-flex justify-content-between align-items-center mb-3">
+                                <h6 class="fw-bold mb-0"><i class="bi bi-envelope-check text-primary me-2"></i>Correos Activos Globales</h6>
+                                <a href="<?php echo BASE_URL; ?>/index.php?page=admin_users" class="small text-decoration-none fw-semibold">Ver todos</a>
+                            </div>
+                            <div class="d-flex flex-column gap-2" style="max-height: 240px; overflow-y: auto;">
+                                <?php if (!empty($cuentasActivas)): ?>
+                                    <?php foreach (array_slice($cuentasActivas, 0, 12) as $cta): ?>
+                                        <div class="p-2 px-3 rounded-3 d-flex justify-content-between align-items-center gap-2" style="background: var(--ac-bg-secondary); border: 1px solid var(--ac-border);">
+                                            <div style="min-width: 0;">
+                                                <div class="small fw-bold text-truncate"><?php echo htmlspecialchars(($cta['nombre_usuario'] ?? '') . ' ' . ($cta['apellidos'] ?? '')); ?></div>
+                                                <div class="small text-primary text-truncate" style="font-family: 'Fira Code', monospace; font-size: 0.72rem;"><?php echo htmlspecialchars($cta['correo_electronico'] ?? ''); ?></div>
+                                            </div>
+                                            <span class="ac-badge <?php echo !empty($cta['mfa_enabled']) ? 'ac-badge-success' : 'ac-badge-warning'; ?>" style="font-size: 0.65rem;">
+                                                <?php echo !empty($cta['mfa_enabled']) ? 'MFA' : 'Pend.'; ?>
+                                            </span>
+                                        </div>
+                                    <?php endforeach; ?>
+                                <?php else: ?>
+                                    <p class="small text-muted mb-0">Sin cuentas registradas.</p>
                                 <?php endif; ?>
                             </div>
                         </div>
@@ -321,5 +425,10 @@
     <script src="<?php echo BASE_URL; ?>/assets/dashboard/compiled/js/app.js"></script>
     <script src="<?php echo BASE_URL; ?>/assets/dashboard/extensions/apexcharts/apexcharts.min.js"></script>
     <script src="<?php echo BASE_URL; ?>/assets/dashboard/static/js/pages/dashboard.js"></script>
+    <?php
+        include __DIR__ . '/../partials/admin_company_detail_modal.php';
+        $redirectAfterPasswordChange = 'admin';
+        include __DIR__ . '/../partials/password_first_access_modal.php';
+    ?>
 </body>
 </html>

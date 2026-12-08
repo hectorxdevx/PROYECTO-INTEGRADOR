@@ -7,32 +7,97 @@ require_once __DIR__ . '/../models/MailerService.php';
 
 class AdminController {
 
+    private function verificarSuperAdmin(): int {
+        if (
+            !isset($_SESSION['usuario_id']) ||
+            empty($_SESSION['mfa_verified']) ||
+            (int)($_SESSION['rol'] ?? 0) !== 2
+        ) {
+            header("Location: " . BASE_URL . "/index.php?page=login");
+            exit();
+        }
+        return (int)$_SESSION['usuario_id'];
+    }
+
     public function dashboard() {
+        $idAdmin = $this->verificarSuperAdmin();
         $sensorModel = new Sensor();
         $empresaModel = new Empresa();
         $contactoModel = new Contacto();
+        $usuarioModel = new Usuario();
 
         $stats = $sensorModel->obtenerEstadisticasGlobales();
         $empresas = $empresaModel->obtenerTodas();
         $solicitudesPendientes = $empresaModel->obtenerSolicitudesPendientes();
-        $alertasRecientes = $sensorModel->obtenerAlertas(null, false, 8);
-        $bitacora = $sensorModel->obtenerBitacora(null, 10);
+        $alertasRecientes = $sensorModel->obtenerAlertas(null, false, 12);
+        $bitacora = $sensorModel->obtenerBitacora(null, 25);
+        $cuentasActivas = $usuarioModel->obtenerTodos();
         $mensajesNoLeidos = $contactoModel->obtenerMensajesNoLeidos();
         $totalNoLeidos = $contactoModel->contarNoLeidos();
+
+        $racksPorEmpresa = [];
+        foreach ($sensorModel->obtenerRacksConUltimaLectura(null) as $rk) {
+            $eid = (int)($rk['id_empresa'] ?? 0);
+            $racksPorEmpresa[$eid][] = $rk;
+        }
+        $cuentasPorEmpresa = [];
+        foreach ($cuentasActivas as $cta) {
+            if (!empty($cta['id_empresa'])) {
+                $cuentasPorEmpresa[(int)$cta['id_empresa']][] = $cta;
+            }
+        }
+        $bitacoraPorEmpresa = [];
+        foreach ($sensorModel->obtenerBitacora(null, 80) as $ev) {
+            if (!empty($ev['id_empresa'])) {
+                $bitacoraPorEmpresa[(int)$ev['id_empresa']][] = $ev;
+            }
+        }
+
+        $adminActual = $usuarioModel->obtenerPorId($idAdmin);
+        $cambioPasswordRequerido = !empty($adminActual['cambio_password_requerido']);
+        $_SESSION['cambio_password_requerido'] = $cambioPasswordRequerido ? 1 : 0;
 
         require_once 'views/admin/dashboard.php';
     }
 
     public function empresas() {
+        $idAdmin = $this->verificarSuperAdmin();
         $empresaModel = new Empresa();
         $mailerService = new MailerService();
+        $sensorModel = new Sensor();
+        $usuarioModel = new Usuario();
+
         $empresas = $empresaModel->obtenerTodas();
         $solicitudes = $empresaModel->obtenerSolicitudesPendientes();
         $correosAuditoria = $mailerService->obtenerCorreos(null, 30);
+
+        $racksPorEmpresa = [];
+        foreach ($sensorModel->obtenerRacksConUltimaLectura(null) as $rk) {
+            $eid = (int)($rk['id_empresa'] ?? 0);
+            $racksPorEmpresa[$eid][] = $rk;
+        }
+        $cuentasPorEmpresa = [];
+        foreach ($usuarioModel->obtenerTodos() as $cta) {
+            if (!empty($cta['id_empresa'])) {
+                $cuentasPorEmpresa[(int)$cta['id_empresa']][] = $cta;
+            }
+        }
+        $bitacoraPorEmpresa = [];
+        foreach ($sensorModel->obtenerBitacora(null, 80) as $ev) {
+            if (!empty($ev['id_empresa'])) {
+                $bitacoraPorEmpresa[(int)$ev['id_empresa']][] = $ev;
+            }
+        }
+
+        $adminActual = $usuarioModel->obtenerPorId($idAdmin);
+        $cambioPasswordRequerido = !empty($adminActual['cambio_password_requerido']);
+        $_SESSION['cambio_password_requerido'] = $cambioPasswordRequerido ? 1 : 0;
+
         require_once 'views/admin/empresas.php';
     }
 
     public function crearEmpresaDirecta() {
+        $this->verificarSuperAdmin();
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             header("Location: " . BASE_URL . "/index.php?page=admin_empresas");
             exit();
@@ -114,6 +179,7 @@ class AdminController {
     }
 
     public function cambiarPlanEmpresa() {
+        $this->verificarSuperAdmin();
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $idEmpresa = (int)($_POST['id_empresa'] ?? 0);
             $nuevoPlan = trim($_POST['plan_suscripcion'] ?? '');
@@ -140,6 +206,7 @@ class AdminController {
     }
 
     public function aprobarEmpresa() {
+        $this->verificarSuperAdmin();
         $idEmpresa = (int)($_POST['id_empresa'] ?? $_GET['id'] ?? 0);
         $estado = $_POST['estado'] ?? $_GET['estado'] ?? 'aprobada';
         if ($idEmpresa > 0 && in_array($estado, ['aprobada', 'suspendida', 'pendiente'])) {
@@ -153,6 +220,7 @@ class AdminController {
     }
 
     public function aprobarSolicitudCuenta() {
+        $this->verificarSuperAdmin();
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $idSolicitud = (int)($_POST['id_solicitud'] ?? 0);
             $correoPersonalizado = trim($_POST['correo_asignado'] ?? '');
@@ -182,6 +250,7 @@ class AdminController {
     }
 
     public function marcarMensajeLeido() {
+        $this->verificarSuperAdmin();
         if (isset($_GET['id'])) {
             $contactoModel = new Contacto();
             $contactoModel->marcarComoLeido((int)$_GET['id']);
@@ -191,6 +260,7 @@ class AdminController {
     }
 
     public function usuarios() {
+        $this->verificarSuperAdmin();
         $usuarioModel = new Usuario();
         $empresaModel = new Empresa();
         $usuarios = $usuarioModel->obtenerTodos();
@@ -199,6 +269,7 @@ class AdminController {
     }
 
     public function crearUsuario() {
+        $this->verificarSuperAdmin();
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $usuarioModel = new Usuario();
 
@@ -220,6 +291,7 @@ class AdminController {
     }
 
     public function actualizarUsuario() {
+        $this->verificarSuperAdmin();
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $usuarioModel = new Usuario();
 
@@ -240,11 +312,31 @@ class AdminController {
     }
 
     public function eliminarUsuario() {
+        $this->verificarSuperAdmin();
         if (isset($_GET['id'])) {
             $usuarioModel = new Usuario();
             $usuarioModel->eliminar((int)$_GET['id']);
         }
         header("Location: " . BASE_URL . "/index.php?page=admin_users");
+        exit();
+    }
+
+    public function reiniciarMfaUsuario() {
+        $idAdmin = $this->verificarSuperAdmin();
+        $idUsuario = (int)($_GET['id'] ?? 0);
+        if ($idUsuario > 0) {
+            require_once __DIR__ . '/../models/TOTP.php';
+            $usuarioModel = new Usuario();
+            $nuevoSecreto = TOTP::generarSecreto();
+            $usuarioModel->guardarSecretoMfa($idUsuario, $nuevoSecreto, 0);
+            $usuarioModel->registrarBitacora(
+                null,
+                $idAdmin,
+                'MFA_REINICIADO',
+                "SuperAdmin reinició vinculación Google Authenticator del usuario #$idUsuario"
+            );
+        }
+        header("Location: " . BASE_URL . "/index.php?page=admin_users&msg=mfa_reiniciado");
         exit();
     }
 }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
+import '../widgets/mfa_verify_dialog.dart';
 
 /// PANTALLA 2: Registro unificado B2B "Crea tu cuenta y da de alta tu Empresa" (Minimalist Blue)
 class RegisterScreen extends StatefulWidget {
@@ -145,223 +146,126 @@ class _RegisterScreenState extends State<RegisterScreen> {
     final empresa = (res['empresa'] as Map<String, dynamic>?) ?? {};
     final jefeCreds =
         (res['jefe_ti_credenciales'] as Map<String, dynamic>?) ?? {};
-    final totpHint =
-        res['codigo_totp_actual_para_pruebas_postman']?.toString() ?? '482910';
-    final otpCtrl = TextEditingController(text: totpHint);
     final primaryBlue = const Color(0xFF1D58E8);
-    bool verifying = false;
-    String? dialogError;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final softBg = isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9);
+    final textColor = isDark ? Colors.white : const Color(0xFF0F172A);
+    final mutedColor =
+        isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
 
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) {
-          final isDark = Theme.of(ctx).brightness == Brightness.dark;
-          final softBg =
-              isDark ? const Color(0xFF1E293B) : const Color(0xFFF1F5F9);
-          final textColor = isDark ? Colors.white : const Color(0xFF0F172A);
-          final mutedColor =
-              isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
-
-          return AlertDialog(
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-            title: Row(
-              children: [
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF059669).withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(Icons.verified_rounded,
-                      color: Color(0xFF059669), size: 22),
-                ),
-                const SizedBox(width: 10),
-                const Expanded(
-                  child: Text(
-                    'Empresa Activada + MFA',
-                    style:
-                        TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800),
+    final summaryCard = Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: softBg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: primaryBlue.withValues(alpha: 0.18)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.verified_rounded,
+                  size: 16, color: Color(0xFF059669)),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  '${empresa['nombre_empresa'] ?? 'Tu empresa'} activada (Plan ${(empresa['plan'] ?? _selectedPlan).toString().toUpperCase()})',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: textColor,
                   ),
                 ),
-              ],
-            ),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${empresa['nombre_empresa'] ?? 'Tu empresa'} está activa con RACK-01 listo y Plan ${(empresa['plan'] ?? _selectedPlan).toString().toUpperCase()}.',
-                    style: TextStyle(fontSize: 12.5, color: textColor),
-                  ),
-                  const SizedBox(height: 12),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: softBg,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(
-                          color: primaryBlue.withValues(alpha: 0.18)),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(Icons.mark_email_read_outlined,
-                                size: 16, color: primaryBlue),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                'Jefe de TI generado (enviado vía SMTP)',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: primaryBlue,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          'Correo: ${jefeCreds['correo_institucional'] ?? 'jefe.ti@$_cleanSlug.sysmonitor.com'}',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: textColor,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          'Contraseña temporal: ${jefeCreds['password_temporal'] ?? 'Generada en SMTP'}',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: textColor,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Se envió copia segura a ${empresa['correo_enviado_a'] ?? correoRep}',
-                          style: TextStyle(fontSize: 11, color: mutedColor),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Text(
-                    'Verifica tu código de 6 dígitos (Google Authenticator TOTP) para entrar al Dashboard:',
-                    style: TextStyle(fontSize: 12.5, color: mutedColor),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: otpCtrl,
-                    keyboardType: TextInputType.number,
-                    maxLength: 6,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 8,
-                    ),
-                    decoration: InputDecoration(
-                      counterText: '',
-                      filled: true,
-                      fillColor: softBg,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Código TOTP actual (demo): $totpHint',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: primaryBlue,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  if (dialogError != null) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      dialogError!,
-                      style: const TextStyle(
-                        color: Colors.redAccent,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: verifying
-                    ? null
-                    : () {
-                        Navigator.pop(ctx);
-                        Navigator.pushReplacementNamed(context, '/login');
-                      },
-                child: const Text('Ir a Login'),
-              ),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: primaryBlue,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12)),
-                ),
-                onPressed: verifying
-                    ? null
-                    : () async {
-                        final code = otpCtrl.text.trim();
-                        if (code.length != 6) {
-                          setDialogState(() =>
-                              dialogError = 'Ingresa los 6 dígitos TOTP.');
-                          return;
-                        }
-                        setDialogState(() {
-                          verifying = true;
-                          dialogError = null;
-                        });
-                        final verify =
-                            await ApiService.verificarMfa(correoRep, code);
-                        if (!ctx.mounted) return;
-                        if (verify['ok'] == true) {
-                          Navigator.pop(ctx);
-                          if (mounted) {
-                            Navigator.pushReplacementNamed(
-                                context, '/dashboard');
-                          }
-                        } else {
-                          setDialogState(() {
-                            verifying = false;
-                            dialogError = verify['error']?.toString() ??
-                                'Código MFA inválido.';
-                          });
-                        }
-                      },
-                child: verifying
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: Colors.white),
-                      )
-                    : const Text('Verificar y Entrar'),
               ),
             ],
-          );
-        },
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Jefe de TI: ${jefeCreds['correo_institucional'] ?? 'jefe.ti@$_cleanSlug.sysmonitor.com'}',
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              color: primaryBlue,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'Clave inicial: ${jefeCreds['password_temporal'] ?? 'Enviada por SMTP'}',
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: textColor,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'Copia enviada a ${empresa['correo_enviado_a'] ?? correoRep}',
+            style: TextStyle(fontSize: 10.5, color: mutedColor),
+          ),
+        ],
       ),
+    );
+
+    if (ApiService.kDemoSinMfa) {
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => AlertDialog(
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          title: const Row(
+            children: [
+              Icon(Icons.verified_rounded, color: Color(0xFF059669)),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Empresa Activada',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                ),
+              ),
+            ],
+          ),
+          content: summaryCard,
+          actions: [
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: primaryBlue,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              onPressed: () {
+                Navigator.pop(ctx);
+                if (!mounted) return;
+                Navigator.pushNamedAndRemoveUntil(
+                    context, '/dashboard', (_) => false);
+              },
+              child: const Text('Entrar al Dashboard'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
+    MfaVerifyDialog.show(
+      context: context,
+      correo: correoRep,
+      mfaSetupRequired: true,
+      qrUrl: res['mfa_setup_qr_url']?.toString(),
+      mfaSecret: res['mfa_secret']?.toString(),
+      headerBanner: summaryCard,
+      onVerified: () {
+        if (!mounted) return;
+        Navigator.pushNamedAndRemoveUntil(context, '/dashboard', (_) => false);
+      },
+      onCancel: () {
+        if (!mounted) return;
+        Navigator.pushReplacementNamed(context, '/login');
+      },
     );
   }
 
@@ -389,7 +293,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   GestureDetector(
-                    onTap: () => Navigator.pop(context),
+                    onTap: () {
+                      if (Navigator.canPop(context)) {
+                        Navigator.pop(context);
+                      } else {
+                        Navigator.pushReplacementNamed(context, '/');
+                      }
+                    },
                     child: Container(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 14, vertical: 8),
@@ -457,7 +367,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ),
               const SizedBox(height: 4),
               Text(
-                'Aprovisiona tu sitio IoT, recibe credenciales por SMTP y activa MFA al instante.',
+                ApiService.kDemoSinMfa
+                    ? 'Aprovisiona tu sitio IoT, consulta credenciales generadas y explora la plataforma al instante.'
+                    : 'Aprovisiona tu sitio IoT, recibe credenciales por SMTP y activa MFA al instante.',
                 style: TextStyle(color: mutedColor, fontSize: 13),
               ),
 

@@ -58,16 +58,19 @@
               <?php echo htmlspecialchars($preUser['mfa_secret']); ?>
             </div>
             <div class="p-2 px-3 rounded-3 small d-flex align-items-center justify-content-between" style="background: var(--ac-primary-light); color: var(--ac-primary);">
-              <span><i class="bi bi-clock-history me-1"></i> Código actual:</span>
-              <strong style="font-family: 'Fira Code', monospace; font-size: 1rem;"><?php echo htmlspecialchars($codigoActualDemo); ?></strong>
+              <span><i class="bi bi-clock-history me-1"></i> Ciclo TOTP (30s):</span>
+              <strong id="totpCountdown" style="font-family: 'Fira Code', monospace; font-size: 0.95rem;">--s</strong>
             </div>
+            <p class="small mt-2 mb-0" style="color: var(--ac-text-muted); font-size: 0.78rem;">
+              <i class="bi bi-shield-lock me-1"></i>Esta clave solo se muestra en tu vinculación inicial.
+            </p>
           </div>
         </div>
 
         <form action="<?php echo BASE_URL; ?>/index.php?page=mfa_verify" method="POST">
           <input type="hidden" name="from_setup" value="1" />
           <div class="mb-4">
-            <label class="ac-label text-center" for="codigoMfaInput">Código de 6 dígitos</label>
+            <label class="ac-label text-center" for="codigoMfaInput">Código de 6 dígitos de Google Authenticator</label>
             <div class="ac-input-wrapper">
               <i class="bi bi-shield-check"></i>
               <input
@@ -77,25 +80,40 @@
                 class="ac-input ac-otp-input"
                 placeholder="000000"
                 maxlength="6"
+                minlength="6"
                 pattern="\d{6}"
                 inputmode="numeric"
                 autocomplete="one-time-code"
                 required
                 autofocus
               />
-              <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3" onclick="document.getElementById('codigoMfaInput').value='<?php echo htmlspecialchars($codigoActualDemo); ?>'">
-                Usar <?php echo htmlspecialchars($codigoActualDemo); ?>
-              </button>
             </div>
           </div>
 
           <button type="submit" class="ac-btn-primary w-100">
-            <span>Continuar</span> <i class="bi bi-arrow-right"></i>
+            <span>Activar MFA y Continuar</span> <i class="bi bi-arrow-right"></i>
           </button>
         </form>
       </div>
     </main>
 
     <div></div>
+    <script>
+      (function () {
+        var el = document.getElementById('totpCountdown');
+        var input = document.getElementById('codigoMfaInput');
+        function tick() {
+          var rem = 30 - (Math.floor(Date.now() / 1000) % 30);
+          if (el) el.textContent = rem + 's';
+        }
+        tick();
+        setInterval(tick, 1000);
+        if (input) {
+          input.addEventListener('input', function () {
+            this.value = this.value.replace(/\D/g, '').slice(0, 6);
+          });
+        }
+      })();
+    </script>
   </body>
 </html>

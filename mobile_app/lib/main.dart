@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'screens/welcome_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/register_screen.dart';
@@ -19,6 +21,7 @@ class _SysMonitorAppState extends State<SysMonitorApp> {
   ThemeMode _themeMode = ThemeMode.light;
 
   void _toggleTheme() {
+    HapticFeedback.lightImpact();
     setState(() {
       _themeMode =
           _themeMode == ThemeMode.light ? ThemeMode.dark : ThemeMode.light;
@@ -62,18 +65,33 @@ class _SysMonitorAppState extends State<SysMonitorApp> {
       theme: lightTheme,
       darkTheme: darkTheme,
       themeMode: _themeMode,
+      themeAnimationDuration: const Duration(milliseconds: 280),
+      themeAnimationCurve: Curves.easeInOut,
       builder: (context, child) {
-        final isDark = _themeMode == ThemeMode.dark;
-        return Container(
-          color: isDark ? const Color(0xFF050811) : const Color(0xFFE2E8F0),
-          alignment: Alignment.center,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 430),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(24),
-              child: child ?? const SizedBox.shrink(),
-            ),
-          ),
+        final content = child ?? const SizedBox.shrink();
+        if (!kIsWeb) {
+          // En Android / iOS nativos (y Genymotion) ocupa el 100% de la pantalla
+          return content;
+        }
+        return LayoutBuilder(
+          builder: (ctx, constraints) {
+            if (constraints.maxWidth <= 500) {
+              return content;
+            }
+            final isDark = _themeMode == ThemeMode.dark;
+            return AnimatedContainer(
+              duration: const Duration(milliseconds: 280),
+              color: isDark ? const Color(0xFF050811) : const Color(0xFFE2E8F0),
+              alignment: Alignment.center,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 430),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(24),
+                  child: content,
+                ),
+              ),
+            );
+          },
         );
       },
       initialRoute: '/',

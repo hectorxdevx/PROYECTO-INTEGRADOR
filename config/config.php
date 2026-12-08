@@ -3,8 +3,32 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
-// Ruta base del proyecto
-define('BASE_URL', 'http://localhost/PROYECTO-INTEGRADOR');
+// Ruta base dinámica del proyecto (funciona en localhost, IP local y túneles HTTPS como cloudflared)
+$__forwardedProto = strtolower(trim(explode(',', (string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''))[0]));
+$__cfVisitorHttps = str_contains((string)($_SERVER['HTTP_CF_VISITOR'] ?? ''), 'https');
+$__isHttps = ($__forwardedProto === 'https')
+    || $__cfVisitorHttps
+    || (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off')
+    || ((int)($_SERVER['SERVER_PORT'] ?? 80) === 443);
+$__scheme = $__isHttps ? 'https' : 'http';
+
+$__rawHost = trim(explode(',', (string)($_SERVER['HTTP_X_FORWARDED_HOST'] ?? ($_SERVER['HTTP_HOST'] ?? 'localhost')))[0]);
+$__host = preg_match('/^[a-zA-Z0-9.\-:]+$/', $__rawHost) ? $__rawHost : 'localhost';
+
+$__projectRoot = str_replace('\\', '/', realpath(__DIR__ . '/..') ?: '');
+$__docRoot = str_replace('\\', '/', realpath((string)($_SERVER['DOCUMENT_ROOT'] ?? '')) ?: '');
+$__basePath = '/PROYECTO-INTEGRADOR';
+if ($__projectRoot !== '' && $__docRoot !== '') {
+    $__docRootTrim = rtrim($__docRoot, '/');
+    if (stripos($__projectRoot, $__docRootTrim) === 0) {
+        $__rel = substr($__projectRoot, strlen($__docRootTrim));
+        $__basePath = ($__rel === false || $__rel === '') ? '' : '/' . ltrim($__rel, '/');
+    }
+} elseif (PHP_SAPI !== 'cli' && isset($_SERVER['SCRIPT_NAME']) && !str_contains((string)$_SERVER['SCRIPT_NAME'], '/PROYECTO-INTEGRADOR')) {
+    $__basePath = '';
+}
+define('BASE_URL', $__scheme . '://' . $__host . $__basePath);
+unset($__forwardedProto, $__cfVisitorHttps, $__isHttps, $__scheme, $__rawHost, $__host, $__projectRoot, $__docRoot, $__basePath);
 
 // Configuración de la base de datos (MariaDB)
 define('DB_HOST', '127.0.0.1');
