@@ -1,6 +1,6 @@
 # SysMonitor IoT — Plataforma Corporativa B2B de Monitoreo Físico de Servidores
 
-**SysMonitor IoT** es una plataforma integral de monitoreo físico para centros de datos y cuartos de servidores (Temperatura, Humedad, Consumo Eléctrico en kW y Apertura Física de Puertas de Racks) diseñada bajo un modelo de negocio **B2B Zero-Trust de Seguridad Extrema**.
+**SysMonitor IoT** es una plataforma integral de monitoreo físico para centros de datos y cuartos de servidores (Temperatura, Humedad, Consumo Eléctrico en kW y Apertura Física de Puertas de Racks) diseñada bajo un modelo de negocio pensado de **Seguridad Extrema**.
 
 ---
 
